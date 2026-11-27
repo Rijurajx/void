@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "concurrently \"pnpm --filter @void/web dev\" \"pnpm run dev:api\"",
     "dev:web": "pnpm --filter @void/web dev",
-    "dev:api": "cd apps/api && (source .venv/bin/activate 2>/dev/null || true) && uvicorn src.main:app --reload --port 8000",
+    "dev:api": "cd apps/api && .venv/bin/uvicorn src.main:app --reload --port 8000",
     "build": "pnpm --filter @void/web build",
     "test": "pnpm --filter @void/web test && cd apps/api && pytest",
     "lint": "pnpm --filter @void/web lint",

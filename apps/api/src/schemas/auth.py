@@ -24,7 +24,14 @@ class RegisterResponse(BaseModel):
 
 
 class VerifyEmailRequest(BaseModel):
-    token: str
+    token: Optional[str] = None
+    supabase_access_token: Optional[str] = None
+
+    @model_validator(mode="after")
+    def require_one_token(self) -> "VerifyEmailRequest":
+        if not self.token and not self.supabase_access_token:
+            raise ValueError("Either token or supabase_access_token must be provided")
+        return self
 
 
 class ResendVerificationRequest(BaseModel):

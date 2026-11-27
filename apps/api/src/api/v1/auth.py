@@ -50,8 +50,11 @@ async def verify_email(
     payload: VerifyEmailRequest,
     auth_service: Annotated[AuthService, Depends(get_auth_service)],
 ):
-    """Verify email address via token and return authenticated session tokens."""
-    tokens = await auth_service.verify_email(payload.token)
+    """Verify email address via Supabase access token or internal token and return session tokens."""
+    tokens = await auth_service.verify_email(
+        raw_token=payload.token,
+        supabase_access_token=payload.supabase_access_token,
+    )
     return ResponseEnvelope(data=tokens)
 
 

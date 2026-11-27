@@ -1,6 +1,8 @@
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional
+from urllib.parse import quote
+import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from fastapi import HTTPException, status
@@ -43,7 +45,42 @@ class AuthService:
             has_workspace=has_workspace,
         )
 
-    async def _create_and_send_verification(self, user: User) -> None:
+    async def _create_and_send_verification(self, user: User, raw_password: Optional[str] = None) -> None:
+        # Use Supabase Auth's built-in email verification service when configured
+        if settings.SUPABASE_URL and settings.SUPABASE_ANON_KEY and user.email:
+            redirect_to = quote(f"{settings.FRONTEND_ORIGIN}/verify-email", safe="")
+            headers = {
+                "apikey": settings.SUPABASE_ANON_KEY,
+                "Content-Type": "application/json",
+            }
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                if raw_password:
+                    resp = await client.post(
+                        f"{settings.SUPABASE_URL}/auth/v1/signup?redirect_to={redirect_to}",
+                        headers=headers,
+                        json={
+                            "email": user.email,
+                            "password": raw_password,
+                            "data": {"void_user_id": str(user.id), "display_name": user.display_name},
+                        },
+                    )
+                    if resp.status_code >= 400:
+                        err_data = resp.json() if resp.content else {}
+                        msg = err_data.get("msg") or err_data.get("error_description") or "Failed to trigger Supabase verification email"
+                        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg)
+                else:
+                    resp = await client.post(
+                        f"{settings.SUPABASE_URL}/auth/v1/resend",
+                        headers=headers,
+                        json={"type": "signup", "email": user.email},
+                    )
+                    if resp.status_code >= 400:
+                        err_data = resp.json() if resp.content else {}
+                        msg = err_data.get("msg") or err_data.get("error_description") or "Failed to resend Supabase verification email"
+                        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg)
+            return
+
+        # Fallback to internal token + SMTP/Resend/console
         raw_token = generate_secure_token(32)
         token_hash = hash_token_sha256(raw_token)
         expires_at = datetime.now(timezone.utc) + timedelta(hours=24)
@@ -92,11 +129,49 @@ class AuthService:
         self.db.add(identity)
         await self.db.flush()
 
-        await self._create_and_send_verification(user)
+        await self._create_and_send_verification(user, raw_password=password)
         return user
 
-    async def verify_email(self, raw_token: str) -> TokenResponse:
-        """Verify email token, mark user verified, and issue session tokens."""
+    async def verify_email(
+        self,
+        raw_token: Optional[str] = None,
+        supabase_access_token: Optional[str] = None,
+    ) -> TokenResponse:
+        """Verify email via Supabase access token or internal token, mark user verified, and issue session tokens."""
+        if supabase_access_token:
+            if not settings.SUPABASE_URL or not settings.SUPABASE_ANON_KEY:
+                raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Supabase is not configured")
+
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                resp = await client.get(
+                    f"{settings.SUPABASE_URL}/auth/v1/user",
+                    headers={
+                        "apikey": settings.SUPABASE_ANON_KEY,
+                        "Authorization": f"Bearer {supabase_access_token}",
+                    },
+                )
+            if resp.status_code != 200:
+                raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired Supabase verification session")
+
+            sb_user = resp.json()
+            confirmed = sb_user.get("email_confirmed_at") or sb_user.get("confirmed_at")
+            email = sb_user.get("email")
+            if not confirmed or not email:
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Email address is not confirmed")
+
+            res = await self.db.execute(select(User).where(User.email == email))
+            user = res.scalar_one_or_none()
+            if not user:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User account not found")
+
+            user.is_email_verified = True
+            await self.db.flush()
+            has_ws = await self._user_has_workspace(user.id)
+            return self._issue_tokens(user, has_workspace=has_ws)
+
+        if not raw_token:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Missing verification token")
+
         token_hash = hash_token_sha256(raw_token)
         stmt = select(EmailVerificationToken).where(EmailVerificationToken.token_hash == token_hash)
         res = await self.db.execute(stmt)

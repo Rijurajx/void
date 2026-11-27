@@ -10,13 +10,24 @@ import { Button } from "@/components/ui/button";
 function VerifyEmailContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
-  const token = searchParams.get("token");
+  const queryToken = searchParams.get("token");
 
   const [status, setStatus] = useState<"verifying" | "success" | "error">("verifying");
   const [errorMessage, setErrorMessage] = useState<string>("");
 
   useEffect(() => {
-    if (!token) {
+    const hash = typeof window !== "undefined" ? window.location.hash.replace(/^#/, "") : "";
+    const hashParams = new URLSearchParams(hash);
+    const supabaseAccessToken = hashParams.get("access_token");
+    const hashError = hashParams.get("error_description") || hashParams.get("error");
+
+    if (hashError) {
+      setStatus("error");
+      setErrorMessage(hashError);
+      return;
+    }
+
+    if (!supabaseAccessToken && !queryToken) {
       setStatus("error");
       setErrorMessage("Missing verification token in URL.");
       return;
@@ -31,7 +42,11 @@ function VerifyEmailContent() {
           has_workspace: boolean;
         }>("/auth/verify-email", {
           method: "POST",
-          body: JSON.stringify({ token }),
+          body: JSON.stringify(
+            supabaseAccessToken
+              ? { supabase_access_token: supabaseAccessToken }
+              : { token: queryToken }
+          ),
         });
 
         if (cancelled) return;
@@ -58,7 +73,7 @@ function VerifyEmailContent() {
     return () => {
       cancelled = true;
     };
-  }, [token, router]);
+  }, [queryToken, router]);
 
   return (
     <div className="w-full max-w-sm p-6 rounded-[12px] border border-border-primary bg-surface-primary shadow-elevation-modal text-center">
