@@ -96,7 +96,7 @@ export default function RegisterPage() {
           <p className="text-xs text-text-secondary leading-relaxed mb-5">
             We sent a verification link to{" "}
             <span className="text-text-primary font-mono">{email}</span>.
-            Verify your email address to unlock workspace creation.
+            Verify your email address to continue.
           </p>
 
           {resentMessage && (

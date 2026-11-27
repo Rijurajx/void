@@ -1,9 +1,16 @@
 from src.models.base import Base
 from src.models.user import User, AuthIdentity, PrivateMemberCredential, EmailVerificationToken
-from src.models.workspace import Workspace, WorkspaceMembership
+from src.models.workspace import Workspace, WorkspaceMembership, WorkspaceInvitation
 from src.models.access_grant import ResourceAccessGrant, PermissionInheritanceSource
 from src.models.project import Project
 from src.models.task import Task, TaskAssignee, TaskDependency
+from src.models.competition import (
+    Competition,
+    CompetitionTrack,
+    CompetitionRound,
+    ProjectCompetitionRelation,
+    CompetitionSubmission,
+)
 
 __all__ = [
     "Base",
@@ -13,10 +20,16 @@ __all__ = [
     "EmailVerificationToken",
     "Workspace",
     "WorkspaceMembership",
+    "WorkspaceInvitation",
     "ResourceAccessGrant",
     "PermissionInheritanceSource",
     "Project",
     "Task",
     "TaskAssignee",
     "TaskDependency",
+    "Competition",
+    "CompetitionTrack",
+    "CompetitionRound",
+    "ProjectCompetitionRelation",
+    "CompetitionSubmission",
 ]

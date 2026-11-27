@@ -25,8 +25,8 @@
 | **PROP-002** | Sandboxed Safe Formulas (simpleeval)| `docs/features/CUSTOM_PROPERTIES.md`| `Planned` | `custom_field_definitions` | `/v1/custom-fields/eval` | Phase 6 |
 | **TSK-001** | Tasks with Typed Dependencies (DAG) | `docs/features/TASKS.md` | `Implemented` | `tasks`, `task_dependencies` | `/v1/tasks` | Phase 1 |
 | **TSK-002** | Multi-View Task Synchronization | `docs/features/TASKS.md` | `Planned` | `tasks` | `/v1/tasks` | Phase 1/6 |
-| **COMP-001** | Hackathon Lifecycles & Rounds | `docs/features/HACKATHONS.md` | `Planned` | `competitions`, `rounds` | `/v1/competitions` | Phase 2 |
-| **COMP-002** | Frozen Submission Snapshots | `docs/features/HACKATHONS.md` | `Planned` | `submission_snapshots` | `/v1/competitions/{id}/freeze`| Phase 2 |
+| **COMP-001** | Hackathon Lifecycles & Rounds | `docs/features/HACKATHONS.md` | `Implemented` | `competitions`, `rounds` | `/v1/competitions` | Phase 2 |
+| **COMP-002** | Frozen Submission Snapshots | `docs/features/HACKATHONS.md` | `Implemented` | `competition_submissions` | `/v1/competitions/{id}/submissions`| Phase 2 |
 | **AI-001** | Multi-Tier Scraper & SSRF Guard | `docs/features/AI_INGESTION.md` | `Planned` | `source_records` | `/v1/competitions/ingest-url`| Phase 4 |
 | **AI-002** | Staged Proposal Diff Preview | `docs/features/AI_INGESTION.md` | `Planned` | `extracted_facts` | `/v1/competitions/proposals` | Phase 4 |
 | **BRANCH-001**| Materialized Revisions & Snapshots | `docs/features/BRANCHING.md` | `Planned` | `branches`, `revisions` | `/v1/projects/{id}/branches` | Phase 5 |

@@ -14,6 +14,7 @@ class TaskCreate(BaseModel):
     priority: str = "medium"
     estimated_minutes: Optional[int] = Field(default=None, ge=0)
     due_date: Optional[datetime] = None
+    assignee_id: Optional[uuid.UUID] = None
 
 
 class TaskUpdate(BaseModel):
@@ -25,6 +26,7 @@ class TaskUpdate(BaseModel):
     actual_minutes: Optional[int] = Field(default=None, ge=0)
     due_date: Optional[datetime] = None
     sort_order: Optional[int] = None
+    assignee_id: Optional[uuid.UUID] = None
 
 
 class TaskResponse(BaseModel):
@@ -43,6 +45,8 @@ class TaskResponse(BaseModel):
     completed_at: Optional[datetime] = None
     sort_order: int
     created_by: uuid.UUID
+    assignee_id: Optional[uuid.UUID] = None
+    assignee_name: Optional[str] = None
     created_at: datetime
     updated_at: datetime
 

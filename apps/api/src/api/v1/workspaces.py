@@ -1,20 +1,28 @@
 import uuid
+from datetime import datetime, timedelta, timezone
 from typing import Annotated, List
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from src.core.database import get_db
+from src.core.config import settings
+from src.core.security import generate_secure_token, hash_token_sha256
 from src.api.deps import get_current_user, get_workspace_service, get_auth_service, get_authorization_service
 from src.models.user import User
-from src.models.workspace import WorkspaceMembership
+from src.models.workspace import Workspace, WorkspaceMembership, WorkspaceInvitation
 from src.services.workspace_service import WorkspaceService
 from src.services.auth_service import AuthService
 from src.services.authorization_service import AuthorizationService
+from src.services.email_service import EmailService
 from src.schemas.common import ResponseEnvelope
 from src.schemas.workspace import (
     WorkspaceCreate,
     WorkspaceResponse,
-    WorkspaceMembershipResponse
+    WorkspaceMembershipResponse,
+    WorkspaceInviteRequest,
+    WorkspaceInviteResponse,
+    WorkspaceAcceptInviteRequest,
+    WorkspaceInviteInspectResponse,
 )
 from src.schemas.auth import (
     PrivateMemberProvisionRequest,
@@ -130,3 +138,195 @@ async def list_workspace_members(
         for m, u in res.all()
     ]
     return ResponseEnvelope(data=members)
+
+
+@router.post("/{workspace_id}/members/invite", response_model=ResponseEnvelope[WorkspaceInviteResponse])
+async def invite_existing_user(
+    workspace_id: uuid.UUID,
+    payload: WorkspaceInviteRequest,
+    current_user: Annotated[User, Depends(get_current_user)],
+    authz_service: Annotated[AuthorizationService, Depends(get_authorization_service)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Invite an already-registered void user to this workspace via email link."""
+    await authz_service.assert_capability(
+        user=current_user,
+        workspace_id=workspace_id,
+        required_capability="workspace.manage_members",
+    )
+
+    workspace = await db.get(Workspace, workspace_id)
+    if not workspace:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+
+    target_email = payload.email.lower().strip()
+    target_user = (
+        await db.execute(
+            select(User).where(User.email == target_email, User.is_private_member.is_(False))
+        )
+    ).scalar_one_or_none()
+    if target_user:
+        existing_mem = (
+            await db.execute(
+                select(WorkspaceMembership).where(
+                    WorkspaceMembership.workspace_id == workspace_id,
+                    WorkspaceMembership.user_id == target_user.id,
+                )
+            )
+        ).scalar_one_or_none()
+        if existing_mem:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This user is already a member of this workspace",
+            )
+
+    raw_token = generate_secure_token(32)
+    expires_at = datetime.now(timezone.utc) + timedelta(days=7)
+
+    invite = WorkspaceInvitation(
+        workspace_id=workspace_id,
+        email=target_email,
+        role=payload.role,
+        token_hash=hash_token_sha256(raw_token),
+        invited_by=current_user.id,
+        expires_at=expires_at,
+    )
+    db.add(invite)
+    await db.flush()
+
+    invitation_url = f"{settings.FRONTEND_ORIGIN}/join/workspace?token={raw_token}"
+    email_sent = await EmailService.send_workspace_invitation_email(
+        to_email=target_email,
+        workspace_name=workspace.name,
+        inviter_name=current_user.display_name,
+        invitation_url=invitation_url,
+    )
+
+    return ResponseEnvelope(
+        data=WorkspaceInviteResponse(
+            invitation_id=invite.id,
+            email=target_email,
+            workspace_id=workspace_id,
+            invitation_url=invitation_url,
+            email_sent=email_sent,
+            expires_at=expires_at,
+        )
+    )
+
+
+@router.get("/invitations/inspect", response_model=ResponseEnvelope[WorkspaceInviteInspectResponse])
+async def inspect_workspace_invitation(
+    token: Annotated[str, Query(...)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Publicly inspect an invitation token so the UI can show Accept/Deny or prompt login/signup."""
+    token_hash = hash_token_sha256(token)
+    invite = (
+        await db.execute(select(WorkspaceInvitation).where(WorkspaceInvitation.token_hash == token_hash))
+    ).scalar_one_or_none()
+    if not invite:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invitation not found")
+
+    workspace = await db.get(Workspace, invite.workspace_id)
+    inviter = await db.get(User, invite.invited_by)
+    existing_user = (
+        await db.execute(select(User).where(User.email == invite.email.lower(), User.is_private_member.is_(False)))
+    ).scalar_one_or_none()
+
+    if invite.accepted_at is not None:
+        inv_status = "accepted"
+    elif invite.declined_at is not None:
+        inv_status = "declined"
+    elif datetime.now(timezone.utc) > invite.expires_at:
+        inv_status = "expired"
+    else:
+        inv_status = "valid"
+
+    return ResponseEnvelope(
+        data=WorkspaceInviteInspectResponse(
+            workspace_id=invite.workspace_id,
+            workspace_name=workspace.name if workspace else "Workspace",
+            inviter_name=inviter.display_name if inviter else "Workspace Owner",
+            invited_email=invite.email,
+            role=invite.role,
+            status=inv_status,
+            user_exists=existing_user is not None,
+        )
+    )
+
+
+@router.post("/invitations/decline", response_model=ResponseEnvelope[dict])
+async def decline_workspace_invitation(
+    payload: WorkspaceAcceptInviteRequest,
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Decline a workspace invitation."""
+    token_hash = hash_token_sha256(payload.token)
+    invite = (
+        await db.execute(select(WorkspaceInvitation).where(WorkspaceInvitation.token_hash == token_hash))
+    ).scalar_one_or_none()
+    if not invite:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invitation not found")
+    if invite.accepted_at is not None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invitation already accepted")
+
+    invite.declined_at = datetime.now(timezone.utc)
+    await db.flush()
+    return ResponseEnvelope(data={"declined": True})
+
+
+@router.post("/invitations/accept", response_model=ResponseEnvelope[dict])
+async def accept_workspace_invitation(
+    payload: WorkspaceAcceptInviteRequest,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Accept an email workspace invitation for the currently authenticated user."""
+    token_hash = hash_token_sha256(payload.token)
+    invite = (
+        await db.execute(select(WorkspaceInvitation).where(WorkspaceInvitation.token_hash == token_hash))
+    ).scalar_one_or_none()
+
+    if not invite:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invitation not found")
+    if invite.accepted_at is not None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invitation already accepted")
+    if invite.declined_at is not None:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invitation was declined")
+    if datetime.now(timezone.utc) > invite.expires_at:
+        raise HTTPException(status_code=status.HTTP_410_GONE, detail="Invitation has expired")
+
+    if not current_user.email or current_user.email.lower() != invite.email.lower():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"This invitation was sent to {invite.email}. Please sign in with that account to accept.",
+        )
+
+    existing = (
+        await db.execute(
+            select(WorkspaceMembership).where(
+                WorkspaceMembership.workspace_id == invite.workspace_id,
+                WorkspaceMembership.user_id == current_user.id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not existing:
+        db.add(
+            WorkspaceMembership(
+                workspace_id=invite.workspace_id,
+                user_id=current_user.id,
+                role=invite.role,
+            )
+        )
+
+    invite.accepted_at = datetime.now(timezone.utc)
+    await db.flush()
+
+    workspace = await db.get(Workspace, invite.workspace_id)
+    return ResponseEnvelope(
+        data={
+            "joined": True,
+            "workspace_id": str(invite.workspace_id),
+            "workspace_name": workspace.name if workspace else "",
+        }
+    )

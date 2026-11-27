@@ -16,7 +16,14 @@ function OAuthCallbackHandler() {
 
     if (accessToken && refreshToken) {
       ApiClient.setTokens(accessToken, refreshToken);
-      router.replace(hasWorkspace ? "/dashboard" : "/onboarding/workspace");
+      const pendingRedirect =
+        typeof window !== "undefined" ? localStorage.getItem("void_post_auth_redirect") : null;
+      if (pendingRedirect) {
+        localStorage.removeItem("void_post_auth_redirect");
+        router.replace(pendingRedirect);
+      } else {
+        router.replace(hasWorkspace ? "/dashboard" : "/onboarding/workspace");
+      }
     } else {
       router.replace("/login?error=oauth_missing_tokens");
     }

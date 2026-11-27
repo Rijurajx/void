@@ -12,6 +12,7 @@ from src.core.security import (
 from src.schemas.auth import RegisterRequest
 from src.services.authorization_service import ROLE_CAPABILITIES, RESOURCE_ROLE_CAPABILITIES
 from src.services.task_service import detect_dependency_cycle
+from src.services.competition_service import compute_snapshot_hash
 
 
 def test_argon2id_password_hashing():
@@ -124,3 +125,40 @@ def test_task_dependency_cycle_detection():
 
     # Adding t3 depends on t1 (t3 -> t1) is valid (no cycle)
     assert detect_dependency_cycle(edges, t3, t1) is False
+
+
+def test_frozen_submission_snapshot_hash_immutability():
+    """Verify frozen submission snapshots produce deterministic SHA-256 content hashes."""
+    snap1 = {"title": "Final MVP", "repo_url": "https://github.com/test/repo", "total_tasks": 5}
+    snap2 = {"total_tasks": 5, "repo_url": "https://github.com/test/repo", "title": "Final MVP"}
+    snap3 = {"title": "Final MVP v2", "repo_url": "https://github.com/test/repo", "total_tasks": 5}
+
+    h1 = compute_snapshot_hash(snap1)
+    h2 = compute_snapshot_hash(snap2)
+    h3 = compute_snapshot_hash(snap3)
+
+    assert len(h1) == 64
+    assert h1 == h2  # Key order independent
+    assert h1 != h3  # Any content mutation changes hash
+
+
+def test_member_isolation_and_viewer_editor_roles():
+    """Verify workspace members have zero implicit project/task read, and viewer vs editor capabilities."""
+    member_caps = ROLE_CAPABILITIES["member"]
+    assert "project.read" not in member_caps
+    assert "task.read" not in member_caps
+    assert "competition.read" not in member_caps
+
+    viewer_caps = RESOURCE_ROLE_CAPABILITIES["viewer"]
+    assert "project.read" in viewer_caps
+    assert "task.read" in viewer_caps
+    assert "project.update" not in viewer_caps
+    assert "task.update" not in viewer_caps
+    assert "task.create" not in viewer_caps
+
+    editor_caps = RESOURCE_ROLE_CAPABILITIES["editor"]
+    assert "project.read" in editor_caps
+    assert "project.update" in editor_caps
+    assert "task.create" in editor_caps
+    assert "task.update" in editor_caps
+    assert "competition.update" in editor_caps

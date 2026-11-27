@@ -47,5 +47,21 @@ class ProjectResponse(BaseModel):
     custom_field_values: Dict[str, Any]
     created_by: uuid.UUID
     created_at: datetime
+    my_role: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class ProjectMemberGrantRequest(BaseModel):
+    user_id: uuid.UUID
+    role: str = "viewer"  # 'viewer', 'contributor', 'editor', 'reviewer', 'maintainer'
+
+
+class ResourceMemberResponse(BaseModel):
+    grant_id: uuid.UUID
+    user_id: uuid.UUID
+    display_name: str
+    email: Optional[str] = None
+    is_private_member: bool
+    role: str
+    is_inherited: bool

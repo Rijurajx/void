@@ -5,9 +5,10 @@ from typing import List, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from fastapi import HTTPException, status
-from src.models.task import Task, TaskDependency
+from src.models.task import Task, TaskDependency, TaskAssignee
+from src.models.user import User
 from src.models.project import Project
-from src.schemas.task import TaskCreate, TaskUpdate, ProjectProgressResponse
+from src.schemas.task import TaskCreate, TaskUpdate, TaskResponse, ProjectProgressResponse
 
 
 def detect_dependency_cycle(
@@ -79,10 +80,16 @@ class TaskService:
             task.completed_at = datetime.now(timezone.utc)
         self.db.add(task)
         await self.db.flush()
+
+        if payload.assignee_id:
+            self.db.add(TaskAssignee(task_id=task.id, user_id=payload.assignee_id))
+            await self.db.flush()
+
         return task
 
     async def update_task(self, task: Task, payload: TaskUpdate) -> Task:
         data = payload.model_dump(exclude_unset=True)
+        assignee_id = data.pop("assignee_id", None) if "assignee_id" in data else ...
         for field, value in data.items():
             setattr(task, field, value)
 
@@ -92,8 +99,36 @@ class TaskService:
             elif data["status"] != "done":
                 task.completed_at = None
 
+        if assignee_id is not ...:
+            existing = (await self.db.execute(select(TaskAssignee).where(TaskAssignee.task_id == task.id))).scalars().all()
+            for ex in existing:
+                await self.db.delete(ex)
+            if assignee_id is not None:
+                self.db.add(TaskAssignee(task_id=task.id, user_id=assignee_id))
+
         await self.db.flush()
         return task
+
+    async def to_responses(self, tasks: List[Task]) -> List[TaskResponse]:
+        if not tasks:
+            return []
+        task_ids = [t.id for t in tasks]
+        stmt = (
+            select(TaskAssignee.task_id, User.id, User.display_name)
+            .join(User, User.id == TaskAssignee.user_id)
+            .where(TaskAssignee.task_id.in_(task_ids))
+        )
+        rows = (await self.db.execute(stmt)).all()
+        assignee_map: dict[uuid.UUID, tuple[uuid.UUID, str]] = {
+            r[0]: (r[1], r[2]) for r in rows
+        }
+        out: List[TaskResponse] = []
+        for t in tasks:
+            resp = TaskResponse.model_validate(t)
+            if t.id in assignee_map:
+                resp.assignee_id, resp.assignee_name = assignee_map[t.id]
+            out.append(resp)
+        return out
 
     async def add_dependency(
         self,

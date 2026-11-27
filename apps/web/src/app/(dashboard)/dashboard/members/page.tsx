@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState, useCallback } from "react";
-import { ShieldCheck, UserPlus, Copy, Check } from "lucide-react";
+import { ShieldCheck, UserPlus, Mail, Copy, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useWorkspace } from "@/components/providers/workspace-provider";
@@ -23,17 +23,33 @@ interface ProvisionedResult {
   expires_at: string;
 }
 
+interface InviteResult {
+  invitation_id: string;
+  email: string;
+  invitation_url: string;
+  email_sent: boolean;
+}
+
 export default function MembersPage() {
   const { activeWorkspace } = useWorkspace();
   const [members, setMembers] = useState<MemberItem[]>([]);
   const [loading, setLoading] = useState(true);
 
+  // Private Member state
   const [displayName, setDisplayName] = useState("");
   const [role, setRole] = useState("member");
   const [provisioning, setProvisioning] = useState(false);
   const [provisioned, setProvisioned] = useState<ProvisionedResult | null>(null);
-  const [copied, setCopied] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [copiedPrivate, setCopiedPrivate] = useState(false);
+  const [privateError, setPrivateError] = useState<string | null>(null);
+
+  // Registered User Email Invite state
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteRole, setInviteRole] = useState("member");
+  const [inviting, setInviting] = useState(false);
+  const [inviteResult, setInviteResult] = useState<InviteResult | null>(null);
+  const [copiedInvite, setCopiedInvite] = useState(false);
+  const [inviteError, setInviteError] = useState<string | null>(null);
 
   const fetchMembers = useCallback(async () => {
     if (!activeWorkspace) return;
@@ -58,7 +74,7 @@ export default function MembersPage() {
     e.preventDefault();
     if (!activeWorkspace || !displayName.trim()) return;
     setProvisioning(true);
-    setError(null);
+    setPrivateError(null);
     setProvisioned(null);
 
     try {
@@ -79,29 +95,116 @@ export default function MembersPage() {
         setDisplayName("");
         await fetchMembers();
       } else {
-        setError(res.error?.message || "Failed to provision private member");
+        setPrivateError(res.error?.message || "Failed to provision private member");
       }
     } finally {
       setProvisioning(false);
     }
   };
 
-  const copyLink = async () => {
-    if (!provisioned) return;
-    await navigator.clipboard.writeText(provisioned.activation_url);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const handleInviteExisting = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeWorkspace || !inviteEmail.trim()) return;
+    setInviting(true);
+    setInviteError(null);
+    setInviteResult(null);
+
+    try {
+      const res = await ApiClient.request<InviteResult>(
+        `/workspaces/${activeWorkspace.id}/members/invite`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            email: inviteEmail.trim(),
+            role: inviteRole,
+          }),
+        }
+      );
+
+      if (res.success && res.data) {
+        setInviteResult(res.data);
+        setInviteEmail("");
+      } else {
+        setInviteError(res.error?.message || "Failed to send workspace invitation");
+      }
+    } finally {
+      setInviting(false);
+    }
   };
 
   return (
     <div className="space-y-6">
       <div className="pb-5 border-b border-border-subtle">
         <h1 className="text-xl font-medium tracking-tight text-text-primary">
-          Members & Private Identities
+          Members & Access Invitations
         </h1>
         <p className="text-xs text-text-muted mt-1">
-          Provision isolated workspace-scoped identities for teammates without exposing your other workspaces.
+          New members start with zero project/competition access until you explicitly grant them Viewer or Editor roles.
         </p>
+      </div>
+
+      {/* Invite Existing Registered User by Email */}
+      <div className="p-5 rounded-[12px] border border-border-primary bg-surface-primary shadow-specular-top space-y-4">
+        <div className="flex items-center gap-2 text-sm font-medium text-text-primary">
+          <Mail className="w-4 h-4 text-text-secondary" />
+          <span>Invite Member by Email</span>
+        </div>
+
+        {inviteError && (
+          <div className="p-2.5 rounded-[6px] bg-semantic-danger/10 border border-semantic-danger/30 text-xs text-semantic-danger">
+            {inviteError}
+          </div>
+        )}
+
+        <form onSubmit={handleInviteExisting} className="flex flex-col sm:flex-row gap-2">
+          <Input
+            type="email"
+            required
+            value={inviteEmail}
+            onChange={(e) => setInviteEmail(e.target.value)}
+            placeholder="teammate@example.com (works for existing or new users)"
+            className="flex-1"
+          />
+          <select
+            value={inviteRole}
+            onChange={(e) => setInviteRole(e.target.value)}
+            className="h-8 rounded-[6px] bg-surface-primary border border-border-primary px-2.5 text-xs text-text-primary"
+          >
+            <option value="member">Member (Zero default access)</option>
+            <option value="guest">Guest</option>
+          </select>
+          <Button type="submit" disabled={inviting}>
+            {inviting ? "Sending..." : "Send Invite Email"}
+          </Button>
+        </form>
+
+        {inviteResult && (
+          <div className="p-3.5 rounded-[8px] border border-semantic-success/30 bg-semantic-success/5 space-y-2 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="font-medium text-text-primary flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4 text-semantic-success" />
+                {inviteResult.email_sent
+                  ? `Invitation email sent to ${inviteResult.email}`
+                  : `Invitation link generated for ${inviteResult.email} (share link below)`}
+              </span>
+              <button
+                type="button"
+                onClick={async () => {
+                  await navigator.clipboard.writeText(inviteResult.invitation_url);
+                  setCopiedInvite(true);
+                  setTimeout(() => setCopiedInvite(false), 2000);
+                }}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-border-primary bg-surface-secondary hover:bg-surface-hover text-text-primary"
+              >
+                {copiedInvite ? <Check className="w-3 h-3 text-semantic-success" /> : <Copy className="w-3 h-3" />}
+                <span>{copiedInvite ? "Copied" : "Copy"}</span>
+              </button>
+            </div>
+            <div className="font-mono text-[11px] text-text-secondary break-all bg-canvas p-2 rounded border border-border-subtle">
+              {inviteResult.invitation_url}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Provision Private Member Form */}
@@ -111,9 +214,9 @@ export default function MembersPage() {
           <span>Provision Workspace-Scoped Private Member</span>
         </div>
 
-        {error && (
+        {privateError && (
           <div className="p-2.5 rounded-[6px] bg-semantic-danger/10 border border-semantic-danger/30 text-xs text-semantic-danger">
-            {error}
+            {privateError}
           </div>
         )}
 
@@ -134,8 +237,8 @@ export default function MembersPage() {
             <option value="member">Member (Zero default resource access)</option>
             <option value="guest">Guest</option>
           </select>
-          <Button type="submit" disabled={provisioning}>
-            {provisioning ? "Generating..." : "Generate Invite Link"}
+          <Button type="submit" variant="secondary" disabled={provisioning}>
+            {provisioning ? "Generating..." : "Generate Private Link"}
           </Button>
         </form>
 
@@ -148,11 +251,15 @@ export default function MembersPage() {
               </span>
               <button
                 type="button"
-                onClick={copyLink}
+                onClick={async () => {
+                  await navigator.clipboard.writeText(provisioned.activation_url);
+                  setCopiedPrivate(true);
+                  setTimeout(() => setCopiedPrivate(false), 2000);
+                }}
                 className="inline-flex items-center gap-1 px-2 py-1 rounded border border-border-primary bg-surface-secondary hover:bg-surface-hover text-text-primary"
               >
-                {copied ? <Check className="w-3 h-3 text-semantic-success" /> : <Copy className="w-3 h-3" />}
-                <span>{copied ? "Copied" : "Copy"}</span>
+                {copiedPrivate ? <Check className="w-3 h-3 text-semantic-success" /> : <Copy className="w-3 h-3" />}
+                <span>{copiedPrivate ? "Copied" : "Copy"}</span>
               </button>
             </div>
             <div className="font-mono text-[11px] text-text-secondary break-all bg-canvas p-2 rounded border border-border-subtle">

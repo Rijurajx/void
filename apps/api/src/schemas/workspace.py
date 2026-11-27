@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 from typing import Optional
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, EmailStr, Field, ConfigDict
 
 
 class WorkspaceCreate(BaseModel):
@@ -42,3 +42,31 @@ class WorkspaceMembershipResponse(BaseModel):
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class WorkspaceInviteRequest(BaseModel):
+    email: EmailStr
+    role: str = "member"
+
+
+class WorkspaceInviteResponse(BaseModel):
+    invitation_id: uuid.UUID
+    email: EmailStr
+    workspace_id: uuid.UUID
+    invitation_url: str
+    email_sent: bool
+    expires_at: datetime
+
+
+class WorkspaceAcceptInviteRequest(BaseModel):
+    token: str
+
+
+class WorkspaceInviteInspectResponse(BaseModel):
+    workspace_id: uuid.UUID
+    workspace_name: str
+    inviter_name: str
+    invited_email: str
+    role: str
+    status: str  # 'valid', 'expired', 'accepted', 'declined'
+    user_exists: bool

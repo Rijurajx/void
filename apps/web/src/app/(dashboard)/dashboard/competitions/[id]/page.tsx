@@ -1,0 +1,583 @@
+"use client";
+
+import React, { useEffect, useState, useCallback } from "react";
+import { useParams } from "next/navigation";
+import Link from "next/link";
+import {
+  ArrowLeft,
+  FolderGit2,
+  Lock,
+  Plus,
+  Unlink,
+  Flag,
+  Layers,
+  Users,
+  Shield,
+} from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { DateTimePicker } from "@/components/ui/date-time-picker";
+import { useWorkspace } from "@/components/providers/workspace-provider";
+import { ApiClient } from "@/lib/api";
+
+interface TrackItem {
+  id: string;
+  name: string;
+  prize_details?: string;
+}
+
+interface RoundItem {
+  id: string;
+  name: string;
+  round_order: number;
+  status: string;
+  deliverables?: string;
+}
+
+interface LinkedProject {
+  link_id: string;
+  project_id: string;
+  project_name: string;
+  project_slug: string;
+  project_status: string;
+  inherit_permissions: boolean;
+}
+
+interface SubmissionItem {
+  id: string;
+  title: string;
+  repo_url?: string;
+  live_url?: string;
+  demo_video_url?: string;
+  pitch_deck_url?: string;
+  is_frozen: boolean;
+  content_hash: string;
+  submitted_at: string;
+}
+
+interface CompetitionDetail {
+  id: string;
+  name: string;
+  organizer?: string;
+  status: string;
+  format: string;
+  prize_pool?: string;
+  submission_deadline?: string;
+  tracks: TrackItem[];
+  rounds: RoundItem[];
+  linked_projects: LinkedProject[];
+  submissions: SubmissionItem[];
+}
+
+interface WorkspaceProject {
+  id: string;
+  name: string;
+}
+
+interface ResourceMember {
+  grant_id: string;
+  user_id: string;
+  display_name: string;
+  role: string;
+}
+
+interface WorkspaceMember {
+  user_id: string;
+  display_name?: string;
+  email?: string;
+  role: string;
+}
+
+const LIFECYCLE_STAGES = [
+  "discovered",
+  "registered",
+  "building",
+  "ready_for_submission",
+  "submitted",
+  "finalist",
+  "winner",
+];
+
+export default function CompetitionDetailPage() {
+  const params = useParams<{ id: string }>();
+  const compId = params.id;
+  const { activeWorkspace } = useWorkspace();
+
+  const [comp, setComp] = useState<CompetitionDetail | null>(null);
+  const [allProjects, setAllProjects] = useState<WorkspaceProject[]>([]);
+  const [compMembers, setCompMembers] = useState<ResourceMember[]>([]);
+  const [wsMembers, setWsMembers] = useState<WorkspaceMember[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  // Forms
+  const [selectedProjectId, setSelectedProjectId] = useState("");
+  const [grantUserId, setGrantUserId] = useState("");
+  const [grantRole, setGrantRole] = useState("contributor");
+  const [trackName, setTrackName] = useState("");
+  const [roundName, setRoundName] = useState("");
+  const [subTitle, setSubTitle] = useState("");
+  const [repoUrl, setRepoUrl] = useState("");
+  const [liveUrl, setLiveUrl] = useState("");
+  const [videoUrl, setVideoUrl] = useState("");
+  const [pitchUrl, setPitchUrl] = useState("");
+
+  const loadAll = useCallback(async () => {
+    if (!activeWorkspace || !compId) return;
+    setLoading(true);
+    try {
+      const [compRes, projRes, cmRes, wmRes] = await Promise.all([
+        ApiClient.request<CompetitionDetail>(`/competitions/${compId}?workspace_id=${activeWorkspace.id}`),
+        ApiClient.request<WorkspaceProject[]>(`/projects?workspace_id=${activeWorkspace.id}`),
+        ApiClient.request<ResourceMember[]>(`/competitions/${compId}/members?workspace_id=${activeWorkspace.id}`),
+        ApiClient.request<WorkspaceMember[]>(`/workspaces/${activeWorkspace.id}/members`),
+      ]);
+      if (compRes.success && compRes.data) setComp(compRes.data);
+      if (projRes.success && projRes.data) setAllProjects(projRes.data);
+      if (cmRes.success && cmRes.data) setCompMembers(cmRes.data);
+      if (wmRes.success && wmRes.data) setWsMembers(wmRes.data);
+    } finally {
+      setLoading(false);
+    }
+  }, [activeWorkspace, compId]);
+
+  useEffect(() => {
+    loadAll();
+  }, [loadAll]);
+
+  const updateStatus = async (newStatus: string) => {
+    if (!activeWorkspace || !comp) return;
+    setComp({ ...comp, status: newStatus });
+    await ApiClient.request(`/competitions/${comp.id}?workspace_id=${activeWorkspace.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status: newStatus }),
+    });
+  };
+
+  const updateDeadline = async (newDeadlineIso: string) => {
+    if (!activeWorkspace || !comp) return;
+    setComp({ ...comp, submission_deadline: newDeadlineIso || undefined });
+    await ApiClient.request(`/competitions/${comp.id}?workspace_id=${activeWorkspace.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ submission_deadline: newDeadlineIso || null }),
+    });
+  };
+
+  const handleLinkProject = async () => {
+    if (!activeWorkspace || !selectedProjectId) return;
+    await ApiClient.request(
+      `/competitions/${compId}/projects/${selectedProjectId}/link?workspace_id=${activeWorkspace.id}&inherit_permissions=true`,
+      { method: "POST" }
+    );
+    setSelectedProjectId("");
+    await loadAll();
+  };
+
+  const handleUnlink = async (projectId: string) => {
+    if (!activeWorkspace) return;
+    await ApiClient.request(
+      `/competitions/${compId}/projects/${projectId}/link?workspace_id=${activeWorkspace.id}`,
+      { method: "DELETE" }
+    );
+    await loadAll();
+  };
+
+  const handleAddTrack = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeWorkspace || !trackName.trim()) return;
+    await ApiClient.request(`/competitions/${compId}/tracks?workspace_id=${activeWorkspace.id}`, {
+      method: "POST",
+      body: JSON.stringify({ name: trackName.trim() }),
+    });
+    setTrackName("");
+    await loadAll();
+  };
+
+  const handleAddRound = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeWorkspace || !roundName.trim()) return;
+    await ApiClient.request(`/competitions/${compId}/rounds?workspace_id=${activeWorkspace.id}`, {
+      method: "POST",
+      body: JSON.stringify({
+        name: roundName.trim(),
+        round_order: (comp?.rounds.length || 0) + 1,
+      }),
+    });
+    setRoundName("");
+    await loadAll();
+  };
+
+  const handleFreezeSubmission = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeWorkspace || !subTitle.trim()) return;
+    await ApiClient.request(`/competitions/${compId}/submissions?workspace_id=${activeWorkspace.id}`, {
+      method: "POST",
+      body: JSON.stringify({
+        project_id: comp?.linked_projects[0]?.project_id || undefined,
+        title: subTitle.trim(),
+        repo_url: repoUrl || undefined,
+        live_url: liveUrl || undefined,
+        demo_video_url: videoUrl || undefined,
+        pitch_deck_url: pitchUrl || undefined,
+      }),
+    });
+    setSubTitle("");
+    setRepoUrl("");
+    setLiveUrl("");
+    setVideoUrl("");
+    setPitchUrl("");
+    await loadAll();
+  };
+
+  const handleGrantMember = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeWorkspace || !grantUserId) return;
+    await ApiClient.request(`/competitions/${compId}/members?workspace_id=${activeWorkspace.id}`, {
+      method: "POST",
+      body: JSON.stringify({ user_id: grantUserId, role: grantRole }),
+    });
+    setGrantUserId("");
+    await loadAll();
+  };
+
+  const handleRevokeMember = async (userId: string) => {
+    if (!activeWorkspace) return;
+    await ApiClient.request(`/competitions/${compId}/members/${userId}?workspace_id=${activeWorkspace.id}`, {
+      method: "DELETE",
+    });
+    await loadAll();
+  };
+
+  if (loading) {
+    return <div className="text-xs font-mono text-text-muted py-8">Loading competition...</div>;
+  }
+
+  if (!comp) {
+    return (
+      <div className="text-xs text-text-secondary py-8">
+        Competition not found.{" "}
+        <Link href="/dashboard/competitions" className="underline text-text-primary">
+          Back to competitions
+        </Link>
+      </div>
+    );
+  }
+
+  const unlinkedProjects = allProjects.filter(
+    (p) => !comp.linked_projects.some((lp) => lp.project_id === p.id)
+  );
+
+  return (
+    <div className="space-y-6">
+      <Link
+        href="/dashboard/competitions"
+        className="inline-flex items-center gap-1.5 text-xs text-text-muted hover:text-text-primary transition-colors"
+      >
+        <ArrowLeft className="w-3.5 h-3.5" />
+        <span>Hackathons & Competitions</span>
+      </Link>
+
+      {/* Header */}
+      <div className="p-6 rounded-[12px] border border-border-primary bg-surface-primary shadow-specular-top flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-medium tracking-tight text-text-primary">{comp.name}</h1>
+          <p className="text-xs text-text-muted font-mono mt-1">
+            {comp.organizer || "Independent"} · {comp.format}
+            {comp.prize_pool ? ` · ${comp.prize_pool}` : ""}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-mono text-text-muted">Deadline:</span>
+            <DateTimePicker
+              value={comp.submission_deadline || ""}
+              onChange={updateDeadline}
+              placeholder="Set deadline"
+              className="w-52"
+            />
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-mono text-text-muted">Stage:</span>
+            <select
+              value={comp.status}
+              onChange={(e) => updateStatus(e.target.value)}
+              className="h-8 rounded-[6px] bg-surface-secondary border border-border-primary px-2.5 text-xs font-mono capitalize text-text-primary"
+            >
+              {LIFECYCLE_STAGES.map((st) => (
+                <option key={st} value={st}>
+                  {st.replace(/_/g, " ")}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {/* Linked Projects & Permission Inheritance */}
+      <div className="p-5 rounded-[12px] border border-border-primary bg-surface-primary shadow-specular-top space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-medium text-text-primary flex items-center gap-2">
+              <FolderGit2 className="w-4 h-4 text-text-secondary" />
+              <span>Linked Projects & Permission Inheritance</span>
+            </h2>
+            <p className="text-[11px] text-text-muted mt-0.5">
+              Competition members automatically inherit access to linked projects (revoked cleanly on unlink).
+            </p>
+          </div>
+
+          {unlinkedProjects.length > 0 && (
+            <div className="flex items-center gap-2">
+              <select
+                value={selectedProjectId}
+                onChange={(e) => setSelectedProjectId(e.target.value)}
+                className="h-8 rounded-[6px] bg-surface-secondary border border-border-primary px-2.5 text-xs text-text-primary"
+              >
+                <option value="">Select project to link...</option>
+                {unlinkedProjects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+              <Button size="sm" variant="secondary" onClick={handleLinkProject} disabled={!selectedProjectId}>
+                Link
+              </Button>
+            </div>
+          )}
+        </div>
+
+        {comp.linked_projects.length === 0 ? (
+          <div className="text-xs text-text-muted font-mono py-3 border border-dashed border-border-subtle rounded-[6px] text-center">
+            No projects linked yet.
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {comp.linked_projects.map((lp) => (
+              <div
+                key={lp.link_id}
+                className="p-3 rounded-[6px] border border-border-subtle bg-surface-secondary/40 flex items-center justify-between text-xs"
+              >
+                <Link href={`/dashboard/projects/${lp.project_id}`} className="font-medium text-text-primary hover:underline">
+                  {lp.project_name}
+                </Link>
+                <div className="flex items-center gap-3">
+                  <span className="font-mono text-[10px] text-semantic-success">
+                    {lp.inherit_permissions ? "Inheriting access" : "Isolated"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleUnlink(lp.project_id)}
+                    className="p-1 text-text-muted hover:text-semantic-danger transition-colors"
+                    title="Unlink project"
+                  >
+                    <Unlink className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Tracks & Rounds Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        {/* Tracks */}
+        <div className="p-5 rounded-[12px] border border-border-primary bg-surface-primary shadow-specular-top space-y-3">
+          <h2 className="text-sm font-medium text-text-primary flex items-center gap-2">
+            <Layers className="w-4 h-4 text-text-secondary" />
+            <span>Tracks</span>
+          </h2>
+          <form onSubmit={handleAddTrack} className="flex gap-2">
+            <Input
+              value={trackName}
+              onChange={(e) => setTrackName(e.target.value)}
+              placeholder="Add track (e.g. AI / Earth Action)"
+              className="flex-1"
+            />
+            <Button type="submit" size="sm" variant="secondary">
+              <Plus className="w-3.5 h-3.5" />
+            </Button>
+          </form>
+          <div className="space-y-1.5">
+            {comp.tracks.map((tr) => (
+              <div key={tr.id} className="px-3 py-2 rounded-[6px] border border-border-subtle bg-surface-secondary/30 text-xs text-text-primary">
+                {tr.name}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Rounds */}
+        <div className="p-5 rounded-[12px] border border-border-primary bg-surface-primary shadow-specular-top space-y-3">
+          <h2 className="text-sm font-medium text-text-primary flex items-center gap-2">
+            <Flag className="w-4 h-4 text-text-secondary" />
+            <span>Competition Rounds</span>
+          </h2>
+          <form onSubmit={handleAddRound} className="flex gap-2">
+            <Input
+              value={roundName}
+              onChange={(e) => setRoundName(e.target.value)}
+              placeholder="Add round (e.g. Idea Submission)"
+              className="flex-1"
+            />
+            <Button type="submit" size="sm" variant="secondary">
+              <Plus className="w-3.5 h-3.5" />
+            </Button>
+          </form>
+          <div className="space-y-1.5">
+            {comp.rounds.map((rnd) => (
+              <div key={rnd.id} className="px-3 py-2 rounded-[6px] border border-border-subtle bg-surface-secondary/30 text-xs flex items-center justify-between">
+                <span className="text-text-primary">
+                  {rnd.round_order}. {rnd.name}
+                </span>
+                <span className="font-mono text-[10px] uppercase text-text-muted">{rnd.status}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Frozen Submission Snapshots */}
+      <div className="p-5 rounded-[12px] border border-border-primary bg-surface-primary shadow-specular-top space-y-4">
+        <div>
+          <h2 className="text-sm font-medium text-text-primary flex items-center gap-2">
+            <Lock className="w-4 h-4 text-text-secondary" />
+            <span>Frozen Submission Snapshots</span>
+          </h2>
+          <p className="text-[11px] text-text-muted mt-0.5">
+            Capture an immutable SHA-256 snapshot of your submitted deliverables. Later project updates never mutate frozen records.
+          </p>
+        </div>
+
+        <form onSubmit={handleFreezeSubmission} className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+          <Input
+            required
+            value={subTitle}
+            onChange={(e) => setSubTitle(e.target.value)}
+            placeholder="Submission title (e.g. Final MVP v1.0)"
+          />
+          <Input
+            value={repoUrl}
+            onChange={(e) => setRepoUrl(e.target.value)}
+            placeholder="GitHub repo URL"
+          />
+          <Input
+            value={liveUrl}
+            onChange={(e) => setLiveUrl(e.target.value)}
+            placeholder="Live deployment URL"
+          />
+          <Input
+            value={videoUrl}
+            onChange={(e) => setVideoUrl(e.target.value)}
+            placeholder="Demo video URL"
+          />
+          <Input
+            value={pitchUrl}
+            onChange={(e) => setPitchUrl(e.target.value)}
+            placeholder="Pitch deck URL"
+          />
+          <Button type="submit" variant="primary" className="w-full sm:w-auto">
+            Freeze Submission Snapshot
+          </Button>
+        </form>
+
+        {comp.submissions.length > 0 && (
+          <div className="space-y-2 pt-3 border-t border-border-subtle">
+            {comp.submissions.map((sub) => (
+              <div
+                key={sub.id}
+                className="p-3.5 rounded-[8px] border border-border-subtle bg-surface-secondary/40 text-xs space-y-1.5"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-medium text-text-primary flex items-center gap-1.5">
+                    <Lock className="w-3.5 h-3.5 text-semantic-success" />
+                    {sub.title}
+                  </span>
+                  <span className="font-mono text-[10px] text-text-muted tabular-nums">
+                    SHA256: {sub.content_hash.slice(0, 12)}...
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-3 font-mono text-[11px] text-text-secondary">
+                  {sub.repo_url && <span>Repo: {sub.repo_url}</span>}
+                  {sub.live_url && <span>Live: {sub.live_url}</span>}
+                  {sub.demo_video_url && <span>Video: {sub.demo_video_url}</span>}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Team & Competition Access Control */}
+      <div className="p-5 rounded-[12px] border border-border-primary bg-surface-primary shadow-specular-top space-y-4">
+        <div>
+          <h2 className="text-sm font-medium text-text-primary flex items-center gap-2">
+            <Users className="w-4 h-4 text-text-secondary" />
+            <span>Team &amp; Hackathon Access Control</span>
+          </h2>
+          <p className="text-[11px] text-text-muted mt-0.5">
+            Granting a workspace member access here also propagates inherited access to linked projects.
+          </p>
+        </div>
+
+        <form onSubmit={handleGrantMember} className="flex flex-col sm:flex-row gap-2">
+          <select
+            value={grantUserId}
+            onChange={(e) => setGrantUserId(e.target.value)}
+            className="flex-1 h-8 rounded-[6px] bg-surface-secondary border border-border-primary px-2.5 text-xs text-text-primary"
+          >
+            <option value="">Select workspace member...</option>
+            {wsMembers
+              .filter((m) => m.role !== "owner" && m.role !== "admin")
+              .map((m) => (
+                <option key={m.user_id} value={m.user_id}>
+                  {m.display_name || m.email || m.user_id}
+                </option>
+              ))}
+          </select>
+          <select
+            value={grantRole}
+            onChange={(e) => setGrantRole(e.target.value)}
+            className="h-8 rounded-[6px] bg-surface-secondary border border-border-primary px-2.5 text-xs text-text-primary"
+          >
+            <option value="viewer">Viewer (Read-only)</option>
+            <option value="contributor">Contributor</option>
+            <option value="editor">Editor (Edit &amp; Save)</option>
+            <option value="maintainer">Maintainer</option>
+          </select>
+          <Button type="submit" size="sm" variant="secondary" disabled={!grantUserId}>
+            Grant Access
+          </Button>
+        </form>
+
+        {compMembers.length > 0 && (
+          <div className="space-y-1.5 pt-2 border-t border-border-subtle">
+            {compMembers.map((cm) => (
+              <div
+                key={cm.grant_id}
+                className="px-3 py-2 rounded-[6px] border border-border-subtle bg-surface-secondary/30 flex items-center justify-between text-xs"
+              >
+                <div className="flex items-center gap-2">
+                  <Shield className="w-3.5 h-3.5 text-text-muted" />
+                  <span className="text-text-primary font-medium">{cm.display_name}</span>
+                </div>
+                <div className="flex items-center gap-3">
+                  <span className="font-mono text-[11px] capitalize text-text-secondary">{cm.role}</span>
+                  <button
+                    type="button"
+                    onClick={() => handleRevokeMember(cm.user_id)}
+                    className="text-[11px] text-text-muted hover:text-semantic-danger"
+                  >
+                    Revoke
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

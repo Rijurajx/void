@@ -1,8 +1,9 @@
 import uuid
+from datetime import datetime, timezone
 from typing import Optional, List
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy import String, Text, Boolean, ForeignKey, UniqueConstraint
+from sqlalchemy import String, Text, Boolean, DateTime, ForeignKey, UniqueConstraint
 from src.models.base import Base, UUIDMixin, TimestampMixin
 
 
@@ -48,4 +49,26 @@ class WorkspaceMembership(Base, UUIDMixin, TimestampMixin):
 
     __table_args__ = (
         UniqueConstraint("workspace_id", "user_id", name="uq_workspace_user_membership"),
+    )
+
+
+class WorkspaceInvitation(Base, UUIDMixin):
+    """Email invitation for an already-registered standard user to join a workspace."""
+    __tablename__ = "workspace_invitations"
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("workspaces.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    email: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    role: Mapped[str] = mapped_column(String(50), default="member", nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    invited_by: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    accepted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    declined_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False
     )
