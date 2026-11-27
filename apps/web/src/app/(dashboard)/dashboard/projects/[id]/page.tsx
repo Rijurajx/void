@@ -23,6 +23,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { MarkdownEditor, MarkdownViewer } from "@/components/ui/markdown-editor";
+import { StickyNotesBoard } from "@/components/sticky-notes/sticky-notes-board";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { ApiClient } from "@/lib/api";
 
@@ -800,6 +801,14 @@ export default function ProjectDetailPage() {
             </div>
           )}
         </div>
+      )}
+
+      {activeWorkspace && (
+        <StickyNotesBoard
+          workspaceId={activeWorkspace.id}
+          resourceType="project"
+          resourceId={project.id}
+        />
       )}
     </div>
   );

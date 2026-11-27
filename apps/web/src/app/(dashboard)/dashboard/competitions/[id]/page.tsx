@@ -17,6 +17,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DateTimePicker } from "@/components/ui/date-time-picker";
+import { StickyNotesBoard } from "@/components/sticky-notes/sticky-notes-board";
 import { getDeadlineUrgency } from "@/lib/deadlines";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { ApiClient } from "@/lib/api";
@@ -670,6 +671,14 @@ export default function CompetitionDetailPage() {
             </div>
           )}
         </div>
+      )}
+
+      {activeWorkspace && (
+        <StickyNotesBoard
+          workspaceId={activeWorkspace.id}
+          resourceType="competition"
+          resourceId={comp.id}
+        />
       )}
     </div>
   );

@@ -18,11 +18,13 @@ from src.models.scheduling import (
     ScheduledJob,
 )
 from src.models.ingestion import SourceRecord, ExtractedFact
+from src.models.sticky_note import StickyNote
 
 __all__ = [
     "Base",
     "SourceRecord",
     "ExtractedFact",
+    "StickyNote",
     "User",
     "AuthIdentity",
     "PrivateMemberCredential",
