@@ -1,12 +1,34 @@
 import uuid
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, model_validator
 from typing import Optional
 
 
 class RegisterRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
+    confirm_password: str = Field(min_length=8, max_length=128)
     display_name: str = Field(min_length=2, max_length=100)
+
+    @model_validator(mode="after")
+    def passwords_match(self) -> "RegisterRequest":
+        if self.password != self.confirm_password:
+            raise ValueError("Passwords do not match")
+        return self
+
+
+class RegisterResponse(BaseModel):
+    user_id: uuid.UUID
+    email: EmailStr
+    message: str
+    requires_verification: bool = True
+
+
+class VerifyEmailRequest(BaseModel):
+    token: str
+
+
+class ResendVerificationRequest(BaseModel):
+    email: EmailStr
 
 
 class LoginRequest(BaseModel):
@@ -19,6 +41,7 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"
     refresh_token: str
     expires_in: int
+    has_workspace: bool = False
 
 
 class RefreshTokenRequest(BaseModel):

@@ -10,6 +10,7 @@ class UserResponse(BaseModel):
     display_name: str
     avatar_url: Optional[str] = None
     is_private_member: bool
+    is_email_verified: bool
     scoped_workspace_id: Optional[uuid.UUID] = None
     created_at: datetime
 

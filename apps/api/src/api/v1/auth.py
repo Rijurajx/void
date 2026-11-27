@@ -1,47 +1,162 @@
+import uuid
+from datetime import timedelta
 from typing import Annotated
-from fastapi import APIRouter, Depends, status
+from urllib.parse import urlencode
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import RedirectResponse
 from src.api.deps import get_auth_service
 from src.services.auth_service import AuthService
 from src.schemas.common import ResponseEnvelope
 from src.schemas.auth import (
     RegisterRequest,
+    RegisterResponse,
+    VerifyEmailRequest,
+    ResendVerificationRequest,
     LoginRequest,
     TokenResponse,
     RefreshTokenRequest,
-    PrivateMemberActivateRequest
+    PrivateMemberActivateRequest,
 )
-from src.schemas.user import UserResponse
 from src.core.security import decode_token, create_access_token
 from src.core.config import settings
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 
-@router.post("/register", response_model=ResponseEnvelope[UserResponse], status_code=status.HTTP_201_CREATED)
+@router.post("/register", response_model=ResponseEnvelope[RegisterResponse], status_code=status.HTTP_201_CREATED)
 async def register(
     payload: RegisterRequest,
-    auth_service: Annotated[AuthService, Depends(get_auth_service)]
+    auth_service: Annotated[AuthService, Depends(get_auth_service)],
 ):
-    """Register a new standard user account with email and password."""
+    """Register a standard user and send an email verification link."""
     user = await auth_service.register_standard_user(
         email=payload.email,
         password=payload.password,
-        display_name=payload.display_name
+        display_name=payload.display_name,
     )
-    return ResponseEnvelope(data=UserResponse.model_validate(user))
+    return ResponseEnvelope(
+        data=RegisterResponse(
+            user_id=user.id,
+            email=payload.email,
+            message="Verification email sent. Please verify your email before creating a workspace.",
+            requires_verification=True,
+        )
+    )
+
+
+@router.post("/verify-email", response_model=ResponseEnvelope[TokenResponse])
+async def verify_email(
+    payload: VerifyEmailRequest,
+    auth_service: Annotated[AuthService, Depends(get_auth_service)],
+):
+    """Verify email address via token and return authenticated session tokens."""
+    tokens = await auth_service.verify_email(payload.token)
+    return ResponseEnvelope(data=tokens)
+
+
+@router.post("/resend-verification", response_model=ResponseEnvelope[dict])
+async def resend_verification(
+    payload: ResendVerificationRequest,
+    auth_service: Annotated[AuthService, Depends(get_auth_service)],
+):
+    """Resend verification email for unverified accounts."""
+    await auth_service.resend_verification_email(payload.email)
+    return ResponseEnvelope(data={"message": "If your account exists and is unverified, a verification link has been sent."})
 
 
 @router.post("/login", response_model=ResponseEnvelope[TokenResponse])
 async def login(
     payload: LoginRequest,
-    auth_service: Annotated[AuthService, Depends(get_auth_service)]
+    auth_service: Annotated[AuthService, Depends(get_auth_service)],
 ):
     """Authenticate email and password to receive signed JWT access and refresh tokens."""
     tokens = await auth_service.authenticate_user(
         email=payload.email,
-        password=payload.password
+        password=payload.password,
     )
     return ResponseEnvelope(data=tokens)
+
+
+@router.get("/google/login")
+async def google_login():
+    """Redirect user to Google OAuth2 consent screen."""
+    if not settings.GOOGLE_CLIENT_ID or not settings.GOOGLE_CLIENT_SECRET:
+        raise HTTPException(
+            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            detail="Google OAuth is not configured on the server (missing GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET).",
+        )
+
+    state_token = create_access_token(
+        subject="google_oauth_state",
+        expires_delta=timedelta(minutes=10),
+    )
+    params = urlencode({
+        "client_id": settings.GOOGLE_CLIENT_ID,
+        "redirect_uri": settings.GOOGLE_REDIRECT_URI,
+        "response_type": "code",
+        "scope": "openid email profile",
+        "access_type": "offline",
+        "prompt": "select_account",
+        "state": state_token,
+    })
+    return RedirectResponse(url=f"https://accounts.google.com/o/oauth2/v2/auth?{params}")
+
+
+@router.get("/google/callback")
+async def google_callback(
+    code: str = Query(...),
+    state: str = Query(...),
+    auth_service: AuthService = Depends(get_auth_service),
+):
+    """Exchange Google OAuth code, sign in or register user, and redirect to frontend."""
+    if not settings.GOOGLE_CLIENT_ID or not settings.GOOGLE_CLIENT_SECRET:
+        raise HTTPException(status_code=status.HTTP_501_NOT_IMPLEMENTED, detail="Google OAuth not configured")
+
+    try:
+        decoded_state = decode_token(state)
+        if decoded_state.get("sub") != "google_oauth_state":
+            raise ValueError("Invalid OAuth state")
+    except Exception:
+        return RedirectResponse(url=f"{settings.FRONTEND_ORIGIN}/login?error=invalid_oauth_state")
+
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        token_resp = await client.post(
+            "https://oauth2.googleapis.com/token",
+            data={
+                "code": code,
+                "client_id": settings.GOOGLE_CLIENT_ID,
+                "client_secret": settings.GOOGLE_CLIENT_SECRET,
+                "redirect_uri": settings.GOOGLE_REDIRECT_URI,
+                "grant_type": "authorization_code",
+            },
+        )
+        if token_resp.status_code != 200:
+            return RedirectResponse(url=f"{settings.FRONTEND_ORIGIN}/login?error=google_token_exchange_failed")
+
+        google_tokens = token_resp.json()
+        userinfo_resp = await client.get(
+            "https://www.googleapis.com/oauth2/v3/userinfo",
+            headers={"Authorization": f"Bearer {google_tokens['access_token']}"},
+        )
+        if userinfo_resp.status_code != 200:
+            return RedirectResponse(url=f"{settings.FRONTEND_ORIGIN}/login?error=google_userinfo_failed")
+
+        profile = userinfo_resp.json()
+
+    tokens = await auth_service.authenticate_google_oauth(
+        email=profile["email"],
+        google_sub=profile["sub"],
+        display_name=profile.get("name", profile["email"].split("@")[0]),
+        avatar_url=profile.get("picture"),
+    )
+
+    callback_params = urlencode({
+        "access_token": tokens.access_token,
+        "refresh_token": tokens.refresh_token,
+        "has_workspace": "true" if tokens.has_workspace else "false",
+    })
+    return RedirectResponse(url=f"{settings.FRONTEND_ORIGIN}/oauth/callback?{callback_params}")
 
 
 @router.post("/refresh", response_model=ResponseEnvelope[TokenResponse])
@@ -57,7 +172,7 @@ async def refresh_token(payload: RefreshTokenRequest):
         data=TokenResponse(
             access_token=new_access_token,
             refresh_token=payload.refresh_token,
-            expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
+            expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
         )
     )
 
@@ -66,14 +181,13 @@ async def refresh_token(payload: RefreshTokenRequest):
 async def activate_private_member(
     user_id: str,
     payload: PrivateMemberActivateRequest,
-    auth_service: Annotated[AuthService, Depends(get_auth_service)]
+    auth_service: Annotated[AuthService, Depends(get_auth_service)],
 ):
     """Activate an owner-provisioned Workspace-Scoped Private Member identity."""
-    import uuid
     tokens = await auth_service.activate_private_member(
         user_id=uuid.UUID(user_id),
         invitation_secret=payload.invitation_secret,
         new_password=payload.password,
-        display_name=payload.display_name
+        display_name=payload.display_name,
     )
     return ResponseEnvelope(data=tokens)

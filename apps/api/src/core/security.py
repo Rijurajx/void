@@ -1,3 +1,4 @@
+import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
@@ -31,8 +32,13 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
 
 
 def generate_secure_token(length: int = 32) -> str:
-    """Generate cryptographically secure high-entropy token for invite secrets."""
+    """Generate cryptographically secure high-entropy token for invite/verification secrets."""
     return secrets.token_urlsafe(length)
+
+
+def hash_token_sha256(token: str) -> str:
+    """Deterministic SHA-256 hash for O(1) lookup of high-entropy verification tokens."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
 def create_access_token(

@@ -1,5 +1,5 @@
 from src.models.base import Base
-from src.models.user import User, AuthIdentity, PrivateMemberCredential
+from src.models.user import User, AuthIdentity, PrivateMemberCredential, EmailVerificationToken
 from src.models.workspace import Workspace, WorkspaceMembership
 from src.models.access_grant import ResourceAccessGrant, PermissionInheritanceSource
 from src.models.project import Project
@@ -10,6 +10,7 @@ __all__ = [
     "User",
     "AuthIdentity",
     "PrivateMemberCredential",
+    "EmailVerificationToken",
     "Workspace",
     "WorkspaceMembership",
     "ResourceAccessGrant",

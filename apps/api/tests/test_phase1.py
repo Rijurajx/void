@@ -1,12 +1,15 @@
 import uuid
-from datetime import datetime, timezone
+import pytest
+from pydantic import ValidationError
 from src.core.security import (
     hash_password,
     verify_password,
     generate_secure_token,
+    hash_token_sha256,
     create_access_token,
     decode_token,
 )
+from src.schemas.auth import RegisterRequest
 from src.services.authorization_service import ROLE_CAPABILITIES, RESOURCE_ROLE_CAPABILITIES
 
 
@@ -74,3 +77,32 @@ def test_capbac_role_capability_mappings():
     assert "project.read" in contributor_caps
     assert "task.create" in contributor_caps
     assert "branch.merge" not in contributor_caps  # Only Maintainer can merge
+
+
+def test_register_request_confirm_password_validation():
+    """Verify RegisterRequest rejects mismatched passwords and accepts matching ones."""
+    with pytest.raises(ValidationError):
+        RegisterRequest(
+            email="dev@example.com",
+            password="StrongPassword123!",
+            confirm_password="DifferentPassword123!",
+            display_name="Developer",
+        )
+
+    valid = RegisterRequest(
+        email="dev@example.com",
+        password="StrongPassword123!",
+        confirm_password="StrongPassword123!",
+        display_name="Developer",
+    )
+    assert valid.password == valid.confirm_password
+
+
+def test_email_verification_token_sha256_hashing():
+    """Verify deterministic SHA-256 hashing for verification tokens."""
+    token = generate_secure_token(32)
+    h1 = hash_token_sha256(token)
+    h2 = hash_token_sha256(token)
+    assert len(h1) == 64
+    assert h1 == h2
+    assert h1 != token

@@ -1,6 +1,6 @@
 import uuid
 from typing import Annotated, List
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from src.api.deps import get_current_user, get_workspace_service, get_auth_service, get_authorization_service
 from src.models.user import User
 from src.services.workspace_service import WorkspaceService
@@ -36,7 +36,12 @@ async def create_workspace(
     current_user: Annotated[User, Depends(get_current_user)],
     ws_service: Annotated[WorkspaceService, Depends(get_workspace_service)]
 ):
-    """Create a new workspace with current user as owner."""
+    """Create a new workspace with current user as owner. Requires verified email."""
+    if not current_user.is_email_verified and not current_user.is_private_member:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Please verify your email address before creating a workspace"
+        )
     workspace = await ws_service.create_workspace(
         owner_id=current_user.id,
         name=payload.name,

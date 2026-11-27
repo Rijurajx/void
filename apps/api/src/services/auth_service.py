@@ -2,34 +2,83 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, func
 from fastapi import HTTPException, status
-from src.models.user import User, AuthIdentity, PrivateMemberCredential
+from src.models.user import User, AuthIdentity, PrivateMemberCredential, EmailVerificationToken
 from src.models.workspace import WorkspaceMembership
-from src.core.security import hash_password, verify_password, generate_secure_token, create_access_token, create_refresh_token
+from src.core.security import (
+    hash_password,
+    verify_password,
+    generate_secure_token,
+    hash_token_sha256,
+    create_access_token,
+    create_refresh_token,
+)
 from src.core.config import settings
 from src.schemas.auth import TokenResponse, PrivateMemberProvisionResponse
+from src.services.email_service import EmailService
 
 
 class AuthService:
     def __init__(self, db: AsyncSession):
         self.db = db
 
+    async def _user_has_workspace(self, user_id: uuid.UUID) -> bool:
+        """Return True if the user owns or belongs to at least one workspace."""
+        stmt = select(func.count(WorkspaceMembership.id)).where(WorkspaceMembership.user_id == user_id)
+        res = await self.db.execute(stmt)
+        return (res.scalar() or 0) > 0
+
+    def _issue_tokens(self, user: User, has_workspace: bool) -> TokenResponse:
+        access_token = create_access_token(
+            subject=str(user.id),
+            scoped_workspace_id=str(user.scoped_workspace_id) if user.scoped_workspace_id else None,
+            is_private_member=user.is_private_member,
+        )
+        refresh_token = create_refresh_token(subject=str(user.id))
+        return TokenResponse(
+            access_token=access_token,
+            refresh_token=refresh_token,
+            expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+            has_workspace=has_workspace,
+        )
+
+    async def _create_and_send_verification(self, user: User) -> None:
+        raw_token = generate_secure_token(32)
+        token_hash = hash_token_sha256(raw_token)
+        expires_at = datetime.now(timezone.utc) + timedelta(hours=24)
+
+        record = EmailVerificationToken(
+            user_id=user.id,
+            token_hash=token_hash,
+            expires_at=expires_at,
+        )
+        self.db.add(record)
+        await self.db.flush()
+
+        verification_url = f"{settings.FRONTEND_ORIGIN}/verify-email?token={raw_token}"
+        if user.email:
+            await EmailService.send_verification_email(
+                to_email=user.email,
+                display_name=user.display_name,
+                verification_url=verification_url,
+            )
+
     async def register_standard_user(self, email: str, password: str, display_name: str) -> User:
-        """Register a standard platform user with email and Argon2id password."""
-        # Check existing
+        """Register a standard platform user and dispatch an email verification link."""
         result = await self.db.execute(select(User).where(User.email == email))
         if result.scalar_one_or_none():
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="A user with this email already exists"
+                detail="A user with this email already exists",
             )
 
         user = User(
             email=email,
             display_name=display_name,
             is_private_member=False,
-            scoped_workspace_id=None
+            is_email_verified=False,
+            scoped_workspace_id=None,
         )
         self.db.add(user)
         await self.db.flush()
@@ -38,11 +87,48 @@ class AuthService:
             user_id=user.id,
             provider="email_password",
             provider_user_id=email,
-            password_hash=hash_password(password)
+            password_hash=hash_password(password),
         )
         self.db.add(identity)
         await self.db.flush()
+
+        await self._create_and_send_verification(user)
         return user
+
+    async def verify_email(self, raw_token: str) -> TokenResponse:
+        """Verify email token, mark user verified, and issue session tokens."""
+        token_hash = hash_token_sha256(raw_token)
+        stmt = select(EmailVerificationToken).where(EmailVerificationToken.token_hash == token_hash)
+        res = await self.db.execute(stmt)
+        record = res.scalar_one_or_none()
+
+        if not record:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Invalid verification token")
+
+        if record.used_at is not None:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Verification token already used")
+
+        if datetime.now(timezone.utc) > record.expires_at:
+            raise HTTPException(status_code=status.HTTP_410_GONE, detail="Verification token has expired")
+
+        user = await self.db.get(User, record.user_id)
+        if not user:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+
+        record.used_at = datetime.now(timezone.utc)
+        user.is_email_verified = True
+        await self.db.flush()
+
+        has_ws = await self._user_has_workspace(user.id)
+        return self._issue_tokens(user, has_workspace=has_ws)
+
+    async def resend_verification_email(self, email: str) -> None:
+        """Resend verification link if user exists and is not yet verified."""
+        res = await self.db.execute(select(User).where(User.email == email))
+        user = res.scalar_one_or_none()
+        if not user or user.is_email_verified:
+            return
+        await self._create_and_send_verification(user)
 
     async def authenticate_user(self, email: str, password: str) -> TokenResponse:
         """Authenticate user credentials and issue signed JWTs."""
@@ -56,34 +142,80 @@ class AuthService:
         if not record:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid email or password"
+                detail="Invalid email or password",
             )
 
         user, identity = record
         if not identity.password_hash or not verify_password(password, identity.password_hash):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid email or password"
+                detail="Invalid email or password",
             )
 
         if not user.is_active:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="User account is deactivated"
+                detail="User account is deactivated",
             )
 
-        access_token = create_access_token(
-            subject=str(user.id),
-            scoped_workspace_id=str(user.scoped_workspace_id) if user.scoped_workspace_id else None,
-            is_private_member=user.is_private_member
-        )
-        refresh_token = create_refresh_token(subject=str(user.id))
+        if not user.is_email_verified and not user.is_private_member:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="EMAIL_NOT_VERIFIED: Please verify your email address before signing in",
+            )
 
-        return TokenResponse(
-            access_token=access_token,
-            refresh_token=refresh_token,
-            expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
+        has_ws = await self._user_has_workspace(user.id)
+        return self._issue_tokens(user, has_workspace=has_ws)
+
+    async def authenticate_google_oauth(
+        self,
+        email: str,
+        google_sub: str,
+        display_name: str,
+        avatar_url: Optional[str] = None,
+    ) -> TokenResponse:
+        """Sign in or register a user via verified Google OAuth identity."""
+        stmt = (
+            select(User)
+            .join(AuthIdentity, AuthIdentity.user_id == User.id)
+            .where(AuthIdentity.provider == "google", AuthIdentity.provider_user_id == google_sub)
         )
+        res = await self.db.execute(stmt)
+        user = res.scalar_one_or_none()
+
+        if not user:
+            email_res = await self.db.execute(select(User).where(User.email == email))
+            user = email_res.scalar_one_or_none()
+
+            if not user:
+                user = User(
+                    email=email,
+                    display_name=display_name or email.split("@")[0],
+                    avatar_url=avatar_url,
+                    is_private_member=False,
+                    is_email_verified=True,
+                    scoped_workspace_id=None,
+                )
+                self.db.add(user)
+                await self.db.flush()
+            else:
+                user.is_email_verified = True
+                if avatar_url and not user.avatar_url:
+                    user.avatar_url = avatar_url
+
+            identity = AuthIdentity(
+                user_id=user.id,
+                provider="google",
+                provider_user_id=google_sub,
+            )
+            self.db.add(identity)
+            await self.db.flush()
+
+        if not user.is_active:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User account is deactivated")
+
+        has_ws = await self._user_has_workspace(user.id)
+        return self._issue_tokens(user, has_workspace=has_ws)
 
     async def provision_private_member(
         self,
@@ -91,30 +223,28 @@ class AuthService:
         created_by_user_id: uuid.UUID,
         display_name: str,
         role: str = "member",
-        expires_in_days: int = 7
+        expires_in_days: int = 7,
     ) -> PrivateMemberProvisionResponse:
         """
         Provision an isolated Workspace-Scoped Private Member identity.
         Generates a high-entropy activation token for zero-friction invitation.
         """
-        # Create private user anchored strictly to workspace
         user = User(
             display_name=display_name,
             is_private_member=True,
-            scoped_workspace_id=workspace_id
+            is_email_verified=True,
+            scoped_workspace_id=workspace_id,
         )
         self.db.add(user)
         await self.db.flush()
 
-        # Workspace membership
         membership = WorkspaceMembership(
             workspace_id=workspace_id,
             user_id=user.id,
-            role=role
+            role=role,
         )
         self.db.add(membership)
 
-        # Generate invitation secret and store Argon2id hash
         raw_secret = generate_secure_token(24)
         secret_hash = hash_password(raw_secret)
         expires_at = datetime.now(timezone.utc) + timedelta(days=expires_in_days)
@@ -125,7 +255,7 @@ class AuthService:
             invitation_secret_hash=secret_hash,
             expires_at=expires_at,
             must_change_password=True,
-            created_by=created_by_user_id
+            created_by=created_by_user_id,
         )
         self.db.add(cred)
         await self.db.flush()
@@ -137,7 +267,7 @@ class AuthService:
             member_identifier=f"pm_{str(user.id)[:8]}",
             invitation_secret=raw_secret,
             activation_url=activation_url,
-            expires_at=expires_at.isoformat()
+            expires_at=expires_at.isoformat(),
         )
 
     async def activate_private_member(
@@ -145,7 +275,7 @@ class AuthService:
         user_id: uuid.UUID,
         invitation_secret: str,
         new_password: str,
-        display_name: Optional[str] = None
+        display_name: Optional[str] = None,
     ) -> TokenResponse:
         """Private member activates credentials, sets password, and logs in."""
         stmt = select(PrivateMemberCredential).where(PrivateMemberCredential.user_id == user_id)
@@ -161,7 +291,6 @@ class AuthService:
         if not verify_password(invitation_secret, cred.invitation_secret_hash):
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid invitation token")
 
-        # Fetch user
         user = await self.db.get(User, user_id)
         if not user:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
@@ -169,26 +298,14 @@ class AuthService:
         if display_name:
             user.display_name = display_name
 
-        # Create auth identity for future password logins
         identity = AuthIdentity(
             user_id=user.id,
             provider="email_password",
             provider_user_id=f"pm_{str(user.id)}",
-            password_hash=hash_password(new_password)
+            password_hash=hash_password(new_password),
         )
         self.db.add(identity)
         cred.must_change_password = False
         await self.db.flush()
 
-        access_token = create_access_token(
-            subject=str(user.id),
-            scoped_workspace_id=str(user.scoped_workspace_id),
-            is_private_member=True
-        )
-        refresh_token = create_refresh_token(subject=str(user.id))
-
-        return TokenResponse(
-            access_token=access_token,
-            refresh_token=refresh_token,
-            expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
-        )
+        return self._issue_tokens(user, has_workspace=True)
