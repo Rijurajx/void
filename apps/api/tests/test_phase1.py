@@ -11,6 +11,7 @@ from src.core.security import (
 )
 from src.schemas.auth import RegisterRequest
 from src.services.authorization_service import ROLE_CAPABILITIES, RESOURCE_ROLE_CAPABILITIES
+from src.services.task_service import detect_dependency_cycle
 
 
 def test_argon2id_password_hashing():
@@ -106,3 +107,20 @@ def test_email_verification_token_sha256_hashing():
     assert len(h1) == 64
     assert h1 == h2
     assert h1 != token
+
+
+def test_task_dependency_cycle_detection():
+    """Verify DAG circular dependency detection rejects loops and permits valid chains."""
+    t1, t2, t3 = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+
+    # Self-dependency
+    assert detect_dependency_cycle([], t1, t1) is True
+
+    # Existing: t2 depends on t1, t3 depends on t2 (t2 -> t1, t3 -> t2)
+    edges = [(t2, t1), (t3, t2)]
+
+    # Adding t1 depends on t3 (t1 -> t3) forms cycle: t1 -> t3 -> t2 -> t1
+    assert detect_dependency_cycle(edges, t1, t3) is True
+
+    # Adding t3 depends on t1 (t3 -> t1) is valid (no cycle)
+    assert detect_dependency_cycle(edges, t3, t1) is False

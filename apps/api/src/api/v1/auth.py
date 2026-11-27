@@ -5,7 +5,9 @@ from urllib.parse import urlencode
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import RedirectResponse
-from src.api.deps import get_auth_service
+from src.api.deps import get_auth_service, get_current_user
+from src.models.user import User
+from src.schemas.user import UserResponse
 from src.services.auth_service import AuthService
 from src.schemas.common import ResponseEnvelope
 from src.schemas.auth import (
@@ -194,3 +196,9 @@ async def activate_private_member(
         display_name=payload.display_name,
     )
     return ResponseEnvelope(data=tokens)
+
+
+@router.get("/me", response_model=ResponseEnvelope[UserResponse])
+async def get_me(current_user: Annotated[User, Depends(get_current_user)]):
+    """Return current authenticated user profile."""
+    return ResponseEnvelope(data=UserResponse.model_validate(current_user))

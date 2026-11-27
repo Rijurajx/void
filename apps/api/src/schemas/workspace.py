@@ -36,6 +36,9 @@ class WorkspaceMembershipResponse(BaseModel):
     workspace_id: uuid.UUID
     user_id: uuid.UUID
     role: str
+    display_name: Optional[str] = None
+    email: Optional[str] = None
+    is_private_member: bool = False
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)

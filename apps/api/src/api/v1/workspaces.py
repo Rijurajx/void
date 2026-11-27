@@ -1,8 +1,12 @@
 import uuid
 from typing import Annotated, List
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
+from src.core.database import get_db
 from src.api.deps import get_current_user, get_workspace_service, get_auth_service, get_authorization_service
 from src.models.user import User
+from src.models.workspace import WorkspaceMembership
 from src.services.workspace_service import WorkspaceService
 from src.services.auth_service import AuthService
 from src.services.authorization_service import AuthorizationService
@@ -89,3 +93,40 @@ async def provision_private_member(
         expires_in_days=payload.expires_in_days
     )
     return ResponseEnvelope(data=provisioned)
+
+
+@router.get("/{workspace_id}/members", response_model=ResponseEnvelope[List[WorkspaceMembershipResponse]])
+async def list_workspace_members(
+    workspace_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    authz_service: Annotated[AuthorizationService, Depends(get_authorization_service)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """List members of a workspace. Requires 'workspace.read'."""
+    await authz_service.assert_capability(
+        user=current_user,
+        workspace_id=workspace_id,
+        required_capability="workspace.read",
+    )
+
+    stmt = (
+        select(WorkspaceMembership, User)
+        .join(User, User.id == WorkspaceMembership.user_id)
+        .where(WorkspaceMembership.workspace_id == workspace_id)
+        .order_by(WorkspaceMembership.created_at.asc())
+    )
+    res = await db.execute(stmt)
+    members = [
+        WorkspaceMembershipResponse(
+            id=m.id,
+            workspace_id=m.workspace_id,
+            user_id=m.user_id,
+            role=m.role,
+            display_name=u.display_name,
+            email=u.email,
+            is_private_member=u.is_private_member,
+            created_at=m.created_at,
+        )
+        for m, u in res.all()
+    ]
+    return ResponseEnvelope(data=members)

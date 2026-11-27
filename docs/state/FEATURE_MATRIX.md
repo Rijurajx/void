@@ -20,10 +20,10 @@
 | **PERM-002** | DAG Permission Inheritance Lineage | `docs/security/AUTHORIZATION.md` | `Implemented` | `permission_inheritance_sources`| AuthorizationService | Phase 0/1 |
 | **WS-001** | Workspace Tenancy & Roles | `docs/features/WORKSPACES.md` | `Implemented` | `workspaces`, `workspace_memberships`| `/v1/workspaces` | Phase 1 |
 | **PROJ-001** | First-Class Projects & Tabs | `docs/features/PROJECTS.md` | `Implemented` | `projects`, `resources` | `/v1/projects` | Phase 1 |
-| **PROJ-002** | Mathematical Progress Calculation | `docs/features/PROJECTS.md` | `Planned` | `projects` | `/v1/projects/{id}/progress` | Phase 1 |
+| **PROJ-002** | Mathematical Progress Calculation | `docs/features/PROJECTS.md` | `Implemented` | `projects` | `/v1/projects/{id}/progress` | Phase 1 |
 | **PROP-001** | Dynamic Custom Properties (Hybrid) | `docs/features/CUSTOM_PROPERTIES.md`| `Planned` | `custom_field_definitions` | `/v1/custom-fields` | Phase 1/6 |
 | **PROP-002** | Sandboxed Safe Formulas (simpleeval)| `docs/features/CUSTOM_PROPERTIES.md`| `Planned` | `custom_field_definitions` | `/v1/custom-fields/eval` | Phase 6 |
-| **TSK-001** | Tasks with Typed Dependencies (DAG) | `docs/features/TASKS.md` | `Implemented` | `tasks`, `task_dependencies` | Models created | Phase 1 |
+| **TSK-001** | Tasks with Typed Dependencies (DAG) | `docs/features/TASKS.md` | `Implemented` | `tasks`, `task_dependencies` | `/v1/tasks` | Phase 1 |
 | **TSK-002** | Multi-View Task Synchronization | `docs/features/TASKS.md` | `Planned` | `tasks` | `/v1/tasks` | Phase 1/6 |
 | **COMP-001** | Hackathon Lifecycles & Rounds | `docs/features/HACKATHONS.md` | `Planned` | `competitions`, `rounds` | `/v1/competitions` | Phase 2 |
 | **COMP-002** | Frozen Submission Snapshots | `docs/features/HACKATHONS.md` | `Planned` | `submission_snapshots` | `/v1/competitions/{id}/freeze`| Phase 2 |
