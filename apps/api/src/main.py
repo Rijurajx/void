@@ -1,9 +1,43 @@
+import asyncio
+import logging
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.exceptions import RequestValidationError
 from src.core.config import settings
+from src.core.database import async_session_maker
 from src.api.v1.router import api_v1_router
+from src.services.scheduling_service import SchedulingService
+
+logger = logging.getLogger(__name__)
+
+
+async def _reminder_worker_loop() -> None:
+    """Background loop polling PostgreSQL scheduled_jobs via FOR UPDATE SKIP LOCKED."""
+    while True:
+        try:
+            async with async_session_maker() as session:
+                await SchedulingService.process_due_jobs(session)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("Reminder worker iteration error: %s", exc)
+        await asyncio.sleep(15)
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    worker_task = asyncio.create_task(_reminder_worker_loop())
+    try:
+        yield
+    finally:
+        worker_task.cancel()
+        try:
+            await worker_task
+        except asyncio.CancelledError:
+            pass
+
 
 app = FastAPI(
     title="VOID Operating System API",
@@ -11,7 +45,8 @@ app = FastAPI(
     version="0.1.0",
     docs_url="/docs",
     redoc_url="/redoc",
-    openapi_url="/openapi.json"
+    openapi_url="/openapi.json",
+    lifespan=lifespan,
 )
 
 # CORS configuration

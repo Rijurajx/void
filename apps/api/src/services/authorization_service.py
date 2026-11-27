@@ -3,7 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from fastapi import HTTPException, status
 from src.models.user import User
-from src.models.workspace import WorkspaceMembership
+from src.models.workspace import Workspace, WorkspaceMembership
 from src.models.access_grant import ResourceAccessGrant, PermissionInheritanceSource
 from src.models.competition import ProjectCompetitionRelation
 
@@ -73,13 +73,22 @@ class AuthorizationService:
         self.db = db
 
     async def get_workspace_role(self, user_id: uuid.UUID, workspace_id: uuid.UUID) -> str | None:
-        """Get user's role in the given workspace."""
+        """Get user's role in the given workspace (with owner_id fallback)."""
         stmt = (
             select(WorkspaceMembership.role)
             .where(WorkspaceMembership.workspace_id == workspace_id, WorkspaceMembership.user_id == user_id)
         )
         res = await self.db.execute(stmt)
-        return res.scalar_one_or_none()
+        role = res.scalar_one_or_none()
+        if role:
+            return role
+
+        ws_owner = (
+            await self.db.execute(select(Workspace.owner_id).where(Workspace.id == workspace_id))
+        ).scalar_one_or_none()
+        if ws_owner == user_id:
+            return "owner"
+        return None
 
     async def check_capability(
         self,
@@ -133,9 +142,10 @@ class AuthorizationService:
             user, workspace_id, required_capability, resource_type, resource_id
         )
         if not allowed:
+            ws_role = await self.get_workspace_role(user.id, workspace_id)
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"User lacks required capability: '{required_capability}'"
+                detail=f"User lacks required capability: '{required_capability}' (workspace role: '{ws_role or 'none'}')"
             )
 
     async def _upsert_inherited_project_grant(

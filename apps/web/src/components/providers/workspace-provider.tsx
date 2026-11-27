@@ -12,6 +12,17 @@ export interface UserProfile {
   is_private_member: boolean;
   is_email_verified: boolean;
   scoped_workspace_id?: string;
+  auth_provider?: string;
+  occupation?: string;
+  company_name?: string;
+  designation?: string;
+  bio?: string;
+  location?: string;
+  website_url?: string;
+  github_url?: string;
+  linkedin_url?: string;
+  skills_tags?: string[];
+  created_at?: string;
 }
 
 export interface WorkspaceItem {
@@ -23,6 +34,7 @@ export interface WorkspaceItem {
   allow_private_members: boolean;
   default_timezone: string;
   created_at: string;
+  my_role?: string;
 }
 
 interface WorkspaceContextValue {
@@ -66,12 +78,10 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       }
 
       setWorkspaces(list);
-      const savedId = typeof window !== "undefined" ? localStorage.getItem("void_active_workspace") : null;
+      const savedId = ApiClient.getActiveWorkspaceId();
       const matched = list.find((w) => w.id === savedId) || list[0];
       setActiveIdState(matched.id);
-      if (typeof window !== "undefined") {
-        localStorage.setItem("void_active_workspace", matched.id);
-      }
+      ApiClient.setActiveWorkspaceId(matched.id);
     } catch {
       router.replace("/login");
     } finally {
@@ -85,16 +95,11 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
 
   const setActiveWorkspaceId = (id: string) => {
     setActiveIdState(id);
-    if (typeof window !== "undefined") {
-      localStorage.setItem("void_active_workspace", id);
-    }
+    ApiClient.setActiveWorkspaceId(id);
   };
 
   const signOut = () => {
     ApiClient.clearTokens();
-    if (typeof window !== "undefined") {
-      localStorage.removeItem("void_active_workspace");
-    }
     router.push("/login");
   };
 

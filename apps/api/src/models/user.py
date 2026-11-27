@@ -2,8 +2,8 @@ import uuid
 from datetime import datetime, timezone
 from typing import Optional, List
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy import String, Boolean, DateTime, ForeignKey, UniqueConstraint
+from sqlalchemy.dialects.postgresql import UUID, JSONB
+from sqlalchemy import String, Text, Boolean, DateTime, ForeignKey, UniqueConstraint
 from src.models.base import Base, UUIDMixin, TimestampMixin
 
 
@@ -22,6 +22,17 @@ class User(Base, UUIDMixin, TimestampMixin):
         index=True
     )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+    # Personal & Career Profile Metadata
+    occupation: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    company_name: Mapped[Optional[str]] = mapped_column(String(150), nullable=True)
+    designation: Mapped[Optional[str]] = mapped_column(String(150), nullable=True)
+    bio: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    location: Mapped[Optional[str]] = mapped_column(String(150), nullable=True)
+    website_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    github_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    linkedin_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    skills_tags: Mapped[List[str]] = mapped_column(JSONB, default=list, nullable=False)
 
     # Relationships
     identities: Mapped[List["AuthIdentity"]] = relationship("AuthIdentity", back_populates="user", cascade="all, delete-orphan")

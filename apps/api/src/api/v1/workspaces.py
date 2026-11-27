@@ -35,11 +35,17 @@ router = APIRouter(prefix="/workspaces", tags=["Workspaces"])
 @router.get("", response_model=ResponseEnvelope[List[WorkspaceResponse]])
 async def list_workspaces(
     current_user: Annotated[User, Depends(get_current_user)],
-    ws_service: Annotated[WorkspaceService, Depends(get_workspace_service)]
+    ws_service: Annotated[WorkspaceService, Depends(get_workspace_service)],
+    authz_service: Annotated[AuthorizationService, Depends(get_authorization_service)],
 ):
-    """List all authorized workspaces for current user."""
+    """List all authorized workspaces for current user with their role in each."""
     workspaces = await ws_service.get_user_workspaces(current_user)
-    return ResponseEnvelope(data=[WorkspaceResponse.model_validate(w) for w in workspaces])
+    items: List[WorkspaceResponse] = []
+    for w in workspaces:
+        item = WorkspaceResponse.model_validate(w)
+        item.my_role = await authz_service.get_workspace_role(current_user.id, w.id)
+        items.append(item)
+    return ResponseEnvelope(data=items)
 
 
 @router.post("", response_model=ResponseEnvelope[WorkspaceResponse], status_code=status.HTTP_201_CREATED)

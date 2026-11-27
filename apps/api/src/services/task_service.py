@@ -8,6 +8,7 @@ from fastapi import HTTPException, status
 from src.models.task import Task, TaskDependency, TaskAssignee
 from src.models.user import User
 from src.models.project import Project
+from src.models.competition import Competition
 from src.schemas.task import TaskCreate, TaskUpdate, TaskResponse, ProjectProgressResponse
 
 
@@ -52,14 +53,17 @@ class TaskService:
         self,
         workspace_id: uuid.UUID,
         project_id: Optional[uuid.UUID] = None,
+        competition_id: Optional[uuid.UUID] = None,
         status_filter: Optional[str] = None,
     ) -> List[Task]:
         stmt = select(Task).where(Task.workspace_id == workspace_id)
         if project_id:
             stmt = stmt.where(Task.project_id == project_id)
+        if competition_id:
+            stmt = stmt.where(Task.competition_id == competition_id)
         if status_filter:
             stmt = stmt.where(Task.status == status_filter)
-        stmt = stmt.order_by(Task.sort_order.asc(), Task.created_at.desc())
+        stmt = stmt.order_by(Task.created_at.desc())
         res = await self.db.execute(stmt)
         return list(res.scalars().all())
 
@@ -67,10 +71,11 @@ class TaskService:
         task = Task(
             workspace_id=payload.workspace_id,
             project_id=payload.project_id,
+            competition_id=payload.competition_id,
             parent_task_id=payload.parent_task_id,
             title=payload.title,
             description=payload.description,
-            status=payload.status,
+            status=payload.status or "not_started",
             priority=payload.priority,
             estimated_minutes=payload.estimated_minutes,
             due_date=payload.due_date,
@@ -122,11 +127,36 @@ class TaskService:
         assignee_map: dict[uuid.UUID, tuple[uuid.UUID, str]] = {
             r[0]: (r[1], r[2]) for r in rows
         }
+
+        proj_ids = list({t.project_id for t in tasks if t.project_id})
+        proj_map: dict[uuid.UUID, str] = {}
+        if proj_ids:
+            p_rows = (
+                await self.db.execute(
+                    select(Project.id, Project.name).where(Project.id.in_(proj_ids))
+                )
+            ).all()
+            proj_map = {r[0]: r[1] for r in p_rows}
+
+        comp_ids = list({t.competition_id for t in tasks if t.competition_id})
+        comp_map: dict[uuid.UUID, str] = {}
+        if comp_ids:
+            c_rows = (
+                await self.db.execute(
+                    select(Competition.id, Competition.name).where(Competition.id.in_(comp_ids))
+                )
+            ).all()
+            comp_map = {r[0]: r[1] for r in c_rows}
+
         out: List[TaskResponse] = []
         for t in tasks:
             resp = TaskResponse.model_validate(t)
             if t.id in assignee_map:
                 resp.assignee_id, resp.assignee_name = assignee_map[t.id]
+            if t.project_id and t.project_id in proj_map:
+                resp.project_name = proj_map[t.project_id]
+            if t.competition_id and t.competition_id in comp_map:
+                resp.competition_name = comp_map[t.competition_id]
             out.append(resp)
         return out
 

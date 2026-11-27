@@ -4,10 +4,16 @@ from src.api.v1.workspaces import router as workspaces_router
 from src.api.v1.projects import router as projects_router
 from src.api.v1.tasks import router as tasks_router
 from src.api.v1.competitions import router as competitions_router
+from src.api.v1.ingestion import router as ingestion_router
+from src.api.v1.calendar import router as calendar_router
+from src.api.v1.search import router as search_router
 
 api_v1_router = APIRouter()
 api_v1_router.include_router(auth_router)
 api_v1_router.include_router(workspaces_router)
 api_v1_router.include_router(projects_router)
 api_v1_router.include_router(tasks_router)
+api_v1_router.include_router(ingestion_router)
 api_v1_router.include_router(competitions_router)
+api_v1_router.include_router(calendar_router)
+api_v1_router.include_router(search_router)

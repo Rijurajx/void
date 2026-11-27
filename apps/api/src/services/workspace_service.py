@@ -57,11 +57,12 @@ class WorkspaceService:
             ws = res.scalar_one_or_none()
             return [ws] if ws else []
 
-        # Standard users query through memberships
+        # Standard users query through memberships, prioritizing owned workspaces first
         stmt = (
             select(Workspace)
             .join(WorkspaceMembership, WorkspaceMembership.workspace_id == Workspace.id)
             .where(WorkspaceMembership.user_id == user.id)
+            .order_by((Workspace.owner_id == user.id).desc(), Workspace.created_at.asc())
         )
         result = await self.db.execute(stmt)
         return list(result.scalars().all())

@@ -46,10 +46,9 @@ export default function LoginPage() {
 
       if (res.success && res.data) {
         ApiClient.setTokens(res.data.access_token, res.data.refresh_token);
-        const pendingRedirect =
-          typeof window !== "undefined" ? localStorage.getItem("void_post_auth_redirect") : null;
+        const pendingRedirect = ApiClient.getPostAuthRedirect();
         if (pendingRedirect) {
-          localStorage.removeItem("void_post_auth_redirect");
+          ApiClient.clearPostAuthRedirect();
           router.push(pendingRedirect);
         } else {
           router.push(res.data.has_workspace ? "/dashboard" : "/onboarding/workspace");

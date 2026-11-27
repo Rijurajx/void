@@ -5,6 +5,7 @@ import Link from "next/link";
 import { FolderKanban, Plus, ArrowUpRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { MarkdownEditor } from "@/components/ui/markdown-editor";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { ApiClient } from "@/lib/api";
 
@@ -36,6 +37,10 @@ export default function ProjectsPage() {
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
   const [description, setDescription] = useState("");
+  const [githubUrl, setGithubUrl] = useState("");
+  const [deploymentUrl, setDeploymentUrl] = useState("");
+  const [demoVideoUrl, setDemoVideoUrl] = useState("");
+  const [techStack, setTechStack] = useState("");
   const [priority, setPriority] = useState("medium");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -74,6 +79,10 @@ export default function ProjectsPage() {
             name,
             slug: slug || toSlug(name),
             short_description: description || undefined,
+            github_url: githubUrl || undefined,
+            deployment_url: deploymentUrl || undefined,
+            demo_video_url: demoVideoUrl || undefined,
+            tech_stack: techStack || undefined,
             priority,
           }),
         }
@@ -84,10 +93,16 @@ export default function ProjectsPage() {
         setName("");
         setSlug("");
         setDescription("");
+        setGithubUrl("");
+        setDeploymentUrl("");
+        setDemoVideoUrl("");
+        setTechStack("");
         setShowCreate(false);
       } else {
         setError(res.error?.message || "Failed to create project");
       }
+    } catch (err: any) {
+      setError(err?.message || "Failed to communicate with API server");
     } finally {
       setSubmitting(false);
     }
@@ -102,10 +117,12 @@ export default function ProjectsPage() {
             {activeWorkspace?.name} · {projects.length} total
           </p>
         </div>
-        <Button size="sm" onClick={() => setShowCreate((v) => !v)} className="gap-1.5">
-          <Plus className="w-3.5 h-3.5" />
-          <span>{showCreate ? "Cancel" : "New Project"}</span>
-        </Button>
+        {["owner", "admin"].includes(activeWorkspace?.my_role || "") && (
+          <Button size="sm" onClick={() => setShowCreate((v) => !v)} className="gap-1.5">
+            <Plus className="w-3.5 h-3.5" />
+            <span>{showCreate ? "Cancel" : "New Project"}</span>
+          </Button>
+        )}
       </div>
 
       {showCreate && (
@@ -146,13 +163,41 @@ export default function ProjectsPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="sm:col-span-2">
-              <label className="text-xs text-text-secondary block mb-1.5">Short Description</label>
+          <div>
+            <label className="text-xs text-text-secondary block mb-1.5">
+              Description (Markdown supported)
+            </label>
+            <MarkdownEditor
+              value={description}
+              onChange={setDescription}
+              minHeight={96}
+              placeholder="Summarize goals, architecture, and scope..."
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div>
+              <label className="text-xs text-text-secondary block mb-1.5">GitHub Repo URL</label>
               <Input
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Satellite imagery pipeline for NASA Space Apps"
+                value={githubUrl}
+                onChange={(e) => setGithubUrl(e.target.value)}
+                placeholder="https://github.com/org/repo"
+              />
+            </div>
+            <div>
+              <label className="text-xs text-text-secondary block mb-1.5">Deployment URL</label>
+              <Input
+                value={deploymentUrl}
+                onChange={(e) => setDeploymentUrl(e.target.value)}
+                placeholder="https://app.example.com"
+              />
+            </div>
+            <div>
+              <label className="text-xs text-text-secondary block mb-1.5">Demo Video URL</label>
+              <Input
+                value={demoVideoUrl}
+                onChange={(e) => setDemoVideoUrl(e.target.value)}
+                placeholder="https://youtu.be/..."
               />
             </div>
             <div>
@@ -168,6 +213,15 @@ export default function ProjectsPage() {
                 <option value="urgent">Urgent</option>
               </select>
             </div>
+          </div>
+
+          <div>
+            <label className="text-xs text-text-secondary block mb-1.5">Tech Stack</label>
+            <Input
+              value={techStack}
+              onChange={(e) => setTechStack(e.target.value)}
+              placeholder="Next.js 15, FastAPI, PostgreSQL, Tailwind CSS"
+            />
           </div>
 
           <div className="flex justify-end">

@@ -7,10 +7,11 @@ from pydantic import BaseModel, Field, ConfigDict
 class TaskCreate(BaseModel):
     workspace_id: uuid.UUID
     project_id: Optional[uuid.UUID] = None
+    competition_id: Optional[uuid.UUID] = None
     parent_task_id: Optional[uuid.UUID] = None
     title: str = Field(min_length=1, max_length=255)
     description: Optional[str] = None
-    status: str = "todo"
+    status: str = "not_started"
     priority: str = "medium"
     estimated_minutes: Optional[int] = Field(default=None, ge=0)
     due_date: Optional[datetime] = None
@@ -18,6 +19,8 @@ class TaskCreate(BaseModel):
 
 
 class TaskUpdate(BaseModel):
+    project_id: Optional[uuid.UUID] = None
+    competition_id: Optional[uuid.UUID] = None
     title: Optional[str] = Field(default=None, min_length=1, max_length=255)
     description: Optional[str] = None
     status: Optional[str] = None
@@ -33,7 +36,9 @@ class TaskResponse(BaseModel):
     id: uuid.UUID
     workspace_id: uuid.UUID
     project_id: Optional[uuid.UUID] = None
+    project_name: Optional[str] = None
     competition_id: Optional[uuid.UUID] = None
+    competition_name: Optional[str] = None
     parent_task_id: Optional[uuid.UUID] = None
     title: str
     description: Optional[str] = None

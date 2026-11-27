@@ -9,6 +9,14 @@ class ProjectCreate(BaseModel):
     slug: str = Field(min_length=2, max_length=150)
     short_description: Optional[str] = None
     purpose: Optional[str] = None
+    github_url: Optional[str] = None
+    deployment_url: Optional[str] = None
+    demo_video_url: Optional[str] = None
+    docs_url: Optional[str] = None
+    pitch_deck_url: Optional[str] = None
+    figma_url: Optional[str] = None
+    tech_stack: Optional[str] = None
+    readme_markdown: Optional[str] = None
     priority: str = "medium"
     progress_strategy: str = "task_ratio"
     start_date: Optional[date] = None
@@ -20,6 +28,14 @@ class ProjectUpdate(BaseModel):
     name: Optional[str] = Field(default=None, min_length=2, max_length=150)
     short_description: Optional[str] = None
     purpose: Optional[str] = None
+    github_url: Optional[str] = None
+    deployment_url: Optional[str] = None
+    demo_video_url: Optional[str] = None
+    docs_url: Optional[str] = None
+    pitch_deck_url: Optional[str] = None
+    figma_url: Optional[str] = None
+    tech_stack: Optional[str] = None
+    readme_markdown: Optional[str] = None
     status: Optional[str] = None
     priority: Optional[str] = None
     progress_strategy: Optional[str] = None
@@ -36,6 +52,14 @@ class ProjectResponse(BaseModel):
     slug: str
     short_description: Optional[str] = None
     purpose: Optional[str] = None
+    github_url: Optional[str] = None
+    deployment_url: Optional[str] = None
+    demo_video_url: Optional[str] = None
+    docs_url: Optional[str] = None
+    pitch_deck_url: Optional[str] = None
+    figma_url: Optional[str] = None
+    tech_stack: Optional[str] = None
+    readme_markdown: Optional[str] = None
     status: str
     priority: str
     progress_strategy: str

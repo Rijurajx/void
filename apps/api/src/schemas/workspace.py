@@ -27,6 +27,7 @@ class WorkspaceResponse(BaseModel):
     allow_private_members: bool
     default_timezone: str
     created_at: datetime
+    my_role: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 

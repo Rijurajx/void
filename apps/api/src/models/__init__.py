@@ -11,9 +11,18 @@ from src.models.competition import (
     ProjectCompetitionRelation,
     CompetitionSubmission,
 )
+from src.models.scheduling import (
+    CalendarEvent,
+    Reminder,
+    Notification,
+    ScheduledJob,
+)
+from src.models.ingestion import SourceRecord, ExtractedFact
 
 __all__ = [
     "Base",
+    "SourceRecord",
+    "ExtractedFact",
     "User",
     "AuthIdentity",
     "PrivateMemberCredential",
@@ -32,4 +41,8 @@ __all__ = [
     "CompetitionRound",
     "ProjectCompetitionRelation",
     "CompetitionSubmission",
+    "CalendarEvent",
+    "Reminder",
+    "Notification",
+    "ScheduledJob",
 ]

@@ -77,8 +77,8 @@ function JoinWorkspaceContent() {
   }, [token]);
 
   const setPostAuthRedirect = () => {
-    if (typeof window !== "undefined" && token) {
-      localStorage.setItem("void_post_auth_redirect", `/join/workspace?token=${encodeURIComponent(token)}`);
+    if (token) {
+      ApiClient.setPostAuthRedirect(`/join/workspace?token=${encodeURIComponent(token)}`);
     }
   };
 
@@ -91,10 +91,8 @@ function JoinWorkspaceContent() {
       body: JSON.stringify({ token }),
     });
     if (res.success && res.data) {
-      if (typeof window !== "undefined") {
-        localStorage.setItem("void_active_workspace", res.data.workspace_id);
-        localStorage.removeItem("void_post_auth_redirect");
-      }
+      ApiClient.setActiveWorkspaceId(res.data.workspace_id);
+      ApiClient.clearPostAuthRedirect();
       setActionState("accepted");
       setTimeout(() => router.push("/dashboard"), 800);
     } else {
@@ -112,9 +110,7 @@ function JoinWorkspaceContent() {
       body: JSON.stringify({ token }),
     });
     if (res.success) {
-      if (typeof window !== "undefined") {
-        localStorage.removeItem("void_post_auth_redirect");
-      }
+      ApiClient.clearPostAuthRedirect();
       setActionState("declined");
     } else {
       setActionState("idle");

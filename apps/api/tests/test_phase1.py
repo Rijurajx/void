@@ -162,3 +162,104 @@ def test_member_isolation_and_viewer_editor_roles():
     assert "task.create" in editor_caps
     assert "task.update" in editor_caps
     assert "competition.update" in editor_caps
+
+
+def test_scheduling_conflict_detection():
+    """Verify overlapping hackathons, 48h deadline spikes, and overdue tasks are detected."""
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+    from src.services.scheduling_service import detect_conflicts_from_items
+
+    now = datetime(2026, 11, 27, 12, 0, tzinfo=timezone.utc)
+    c1 = SimpleNamespace(
+        id=uuid.uuid4(),
+        name="Hack Alpha",
+        competition_start_at=now + timedelta(days=2),
+        competition_end_at=now + timedelta(days=4),
+        submission_deadline=now + timedelta(days=4, hours=2),
+        registration_deadline=None,
+    )
+    c2 = SimpleNamespace(
+        id=uuid.uuid4(),
+        name="Hack Beta",
+        competition_start_at=now + timedelta(days=3),
+        competition_end_at=now + timedelta(days=5),
+        submission_deadline=now + timedelta(days=4, hours=10),
+        registration_deadline=None,
+    )
+    overdue_task = SimpleNamespace(
+        id=uuid.uuid4(),
+        title="Fix auth edge case",
+        due_date=now - timedelta(hours=30),
+        status="in_progress",
+        priority="high",
+    )
+
+    warnings = detect_conflicts_from_items(
+        competitions=[c1, c2],
+        rounds=[],
+        tasks=[overdue_task],
+        now=now,
+    )
+    kinds = {w.kind for w in warnings}
+    assert "overlapping_hackathons" in kinds
+    assert "overdue_task" in kinds
+    assert "deadline_spike" in kinds
+
+
+def test_reminder_idempotency_key_determinism():
+    """Verify identical reminder inputs produce identical deterministic SHA-256 keys."""
+    from datetime import datetime, timezone
+    from src.services.scheduling_service import build_reminder_idempotency_key
+
+    uid = uuid.uuid4()
+    tid = uuid.uuid4()
+    dt = datetime(2026, 12, 1, 9, 30, 0, tzinfo=timezone.utc)
+
+    k1 = build_reminder_idempotency_key(uid, "competition", tid, dt, "in_app")
+    k2 = build_reminder_idempotency_key(uid, "competition", tid, dt, "in_app")
+    k3 = build_reminder_idempotency_key(uid, "competition", tid, dt.replace(minute=31), "in_app")
+
+    assert k1.startswith("rem:")
+    assert k1 == k2
+    assert k1 != k3
+
+
+def test_ssrf_url_guard_and_html_extraction():
+    """Verify SSRF guard blocks private/loopback/metadata targets and extracts clean HTML facts."""
+    import pytest
+    from fastapi import HTTPException
+    from src.services.ingestion_service import (
+        validate_public_url,
+        extract_text_from_html,
+        _heuristic_extract_facts,
+    )
+
+    for bad_url in [
+        "http://127.0.0.1:8000/admin",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://10.0.0.5/internal",
+        "http://localhost:3000",
+        "file:///etc/passwd",
+    ]:
+        with pytest.raises(HTTPException):
+            validate_public_url(bad_url)
+
+    raw_html = (
+        "<html><head><title>Global AI Hack 2026</title>"
+        '<meta name="description" content="Build autonomous developer agents.">'
+        "</head><body><script>alert(1)</script>"
+        "<p>Organized by Open Builders</p>"
+        "<p>Prize Pool: $50,000 in prizes</p>"
+        "<p>Submission Deadline: 2026-12-15</p>"
+        "</body></html>"
+    )
+    text, meta = extract_text_from_html(raw_html)
+    assert "alert(1)" not in text
+    assert meta["title"] == "Global AI Hack 2026"
+    facts = _heuristic_extract_facts(text, meta, "https://example.com")
+    fields = {f["target_field"]: f["extracted_value"] for f in facts}
+    assert fields["name"] == "Global AI Hack 2026"
+    assert fields["organizer"] == "Open Builders"
+    assert "$50,000" in fields["prize_pool"]
+    assert fields["submission_deadline"].startswith("2026-12-15")

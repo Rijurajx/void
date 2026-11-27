@@ -20,6 +20,14 @@ class Project(Base, UUIDMixin, TimestampMixin):
     slug: Mapped[str] = mapped_column(String(150), nullable=False)
     short_description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     purpose: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    github_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    deployment_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    demo_video_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    docs_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    pitch_deck_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    figma_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    tech_stack: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    readme_markdown: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(50), default="planned", nullable=False)  # 'planned', 'active', 'paused', 'completed', 'archived'
     priority: Mapped[str] = mapped_column(String(50), default="medium", nullable=False)  # 'low', 'medium', 'high', 'urgent'
     progress_strategy: Mapped[str] = mapped_column(String(50), default="task_ratio", nullable=False)

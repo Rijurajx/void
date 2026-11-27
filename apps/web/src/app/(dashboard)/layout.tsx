@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   FolderKanban,
   Trophy,
@@ -19,14 +19,85 @@ import {
   Plus,
   LogOut,
   Check,
+  UserCircle,
 } from "lucide-react";
 import { WorkspaceProvider, useWorkspace } from "@/components/providers/workspace-provider";
+import { CommandSearchModal } from "@/components/search/command-search-modal";
+import { ApiClient } from "@/lib/api";
+
+interface NotificationItem {
+  id: string;
+  title: string;
+  body?: string | null;
+  resource_type?: string | null;
+  resource_id?: string | null;
+  is_read: boolean;
+  created_at: string;
+}
 
 function DashboardShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const { user, workspaces, activeWorkspace, loading, setActiveWorkspaceId, signOut } = useWorkspace();
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const loadNotifications = useCallback(async () => {
+    if (!user) return;
+    const qs = activeWorkspace ? `?workspace_id=${activeWorkspace.id}` : "";
+    const res = await ApiClient.request<NotificationItem[]>(`/notifications${qs}`);
+    if (res.success && res.data) {
+      setNotifications(res.data);
+    }
+  }, [user, activeWorkspace]);
+
+  useEffect(() => {
+    loadNotifications();
+    if (!user) return;
+    const timer = setInterval(loadNotifications, 30000);
+    return () => clearInterval(timer);
+  }, [loadNotifications, user]);
+
+  const unreadCount = notifications.filter((n) => !n.is_read).length;
+
+  const markNotificationRead = async (notif: NotificationItem) => {
+    if (!notif.is_read) {
+      await ApiClient.request(`/notifications/${notif.id}/read`, { method: "POST" });
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === notif.id ? { ...n, is_read: true } : n))
+      );
+    }
+    setNotifOpen(false);
+    if (notif.resource_type === "competition" && notif.resource_id) {
+      router.push(`/dashboard/competitions/${notif.resource_id}`);
+    } else if (notif.resource_type === "project" && notif.resource_id) {
+      router.push(`/dashboard/projects/${notif.resource_id}`);
+    } else {
+      router.push("/dashboard/calendar");
+    }
+  };
+
+  const markAllRead = async () => {
+    const qs = activeWorkspace ? `?workspace_id=${activeWorkspace.id}` : "";
+    const res = await ApiClient.request(`/notifications/read-all${qs}`, { method: "POST" });
+    if (res.success) {
+      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+    }
+  };
 
   const navItemClass = (href: string) => {
     const active = href === "/dashboard" ? pathname === "/dashboard" : pathname.startsWith(href);
@@ -40,7 +111,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   const initial = user?.display_name?.charAt(0).toUpperCase() || "V";
 
   return (
-    <div className="min-h-screen bg-canvas text-text-primary flex flex-col font-sans">
+    <div className="h-screen overflow-hidden bg-canvas text-text-primary flex flex-col font-sans">
       {/* Top Application Bar */}
       <header className="h-12 border-b border-border-subtle bg-surface-primary px-4 flex items-center justify-between z-20 flex-shrink-0">
         <div className="flex items-center gap-3">
@@ -68,12 +139,18 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
               onClick={() => setSwitcherOpen((o) => !o)}
               className="flex items-center gap-1.5 px-2 py-1 rounded-[4px] hover:bg-surface-secondary cursor-pointer text-xs font-medium text-text-secondary hover:text-text-primary transition-colors"
             >
-              <span>{loading ? "Loading..." : activeWorkspace?.name || "Workspace"}</span>
+              <span>
+                {loading
+                  ? "Loading..."
+                  : activeWorkspace
+                  ? `${activeWorkspace.name} (${activeWorkspace.my_role || "member"})`
+                  : "Workspace"}
+              </span>
               <ChevronDown className="w-3 h-3 text-text-muted" />
             </button>
 
             {switcherOpen && (
-              <div className="absolute left-0 mt-1.5 w-60 rounded-[8px] border border-border-primary bg-surface-elevated shadow-elevation-modal py-1.5 z-50">
+              <div className="absolute left-0 mt-1.5 w-72 rounded-[8px] border border-border-primary bg-surface-elevated shadow-elevation-modal py-1.5 z-50">
                 <div className="px-3 py-1 text-[10px] font-mono uppercase tracking-wider text-text-muted">
                   Workspaces
                 </div>
@@ -85,9 +162,14 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                       setActiveWorkspaceId(ws.id);
                       setSwitcherOpen(false);
                     }}
-                    className="w-full px-3 py-1.5 text-left text-xs flex items-center justify-between hover:bg-surface-hover text-text-primary"
+                    className="w-full px-3 py-1.5 text-left text-xs flex items-center justify-between hover:bg-surface-hover text-text-primary gap-2"
                   >
-                    <span className="truncate">{ws.name}</span>
+                    <span className="truncate">
+                      {ws.name}{" "}
+                      <span className="font-mono text-[11px] text-text-muted">
+                        ({ws.my_role || "member"})
+                      </span>
+                    </span>
                     {ws.id === activeWorkspace?.id && (
                       <Check className="w-3.5 h-3.5 text-semantic-success flex-shrink-0" />
                     )}
@@ -111,7 +193,11 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
         </div>
 
         {/* Center / Search Cmd+K */}
-        <div className="hidden sm:flex items-center gap-2 bg-surface-secondary/70 border border-border-subtle rounded-[6px] px-3 py-1 text-xs text-text-muted w-72 justify-between cursor-pointer hover:border-border-strong transition-colors">
+        <button
+          type="button"
+          onClick={() => setSearchOpen(true)}
+          className="hidden sm:flex items-center gap-2 bg-surface-secondary/70 border border-border-subtle rounded-[6px] px-3 py-1 text-xs text-text-muted w-72 justify-between cursor-pointer hover:border-border-strong hover:text-text-secondary transition-colors"
+        >
           <div className="flex items-center gap-2">
             <Search className="w-3.5 h-3.5" />
             <span>Search workspace...</span>
@@ -119,19 +205,82 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
           <span className="font-mono text-[10px] bg-surface-primary px-1.5 py-0.5 rounded border border-border-subtle">
             ⌘K
           </span>
-        </div>
+        </button>
 
         {/* User / Notifications */}
-        <div className="flex items-center gap-3">
-          <button className="p-1.5 text-text-muted hover:text-text-primary transition-colors relative" aria-label="Notifications">
-            <Bell className="w-4 h-4" />
-          </button>
-          <div
-            title={user?.display_name || "User"}
-            className="w-6 h-6 rounded-full bg-surface-elevated border border-border-primary flex items-center justify-center text-[11px] font-mono font-medium text-text-primary"
+        <div className="flex items-center gap-3 relative">
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                const next = !notifOpen;
+                setNotifOpen(next);
+                if (next) loadNotifications();
+              }}
+              className="p-1.5 text-text-muted hover:text-text-primary transition-colors relative"
+              aria-label="Notifications"
+            >
+              <Bell className="w-4 h-4" />
+              {unreadCount > 0 && (
+                <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-semantic-warning" />
+              )}
+            </button>
+            {notifOpen && (
+              <div className="absolute right-0 mt-1.5 w-80 rounded-[8px] border border-border-primary bg-surface-elevated shadow-elevation-modal py-2 z-50">
+                <div className="px-3 pb-1.5 border-b border-border-subtle flex items-center justify-between">
+                  <span className="text-[11px] font-mono uppercase tracking-wider text-text-muted">
+                    Notifications {unreadCount > 0 ? `(${unreadCount})` : ""}
+                  </span>
+                  {unreadCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={markAllRead}
+                      className="text-[11px] font-mono text-text-secondary hover:text-text-primary"
+                    >
+                      Mark all read
+                    </button>
+                  )}
+                </div>
+                <div className="max-h-72 overflow-y-auto divide-y divide-border-subtle">
+                  {notifications.length === 0 ? (
+                    <div className="px-3 py-5 text-center text-xs text-text-muted font-mono">
+                      No notifications yet.
+                    </div>
+                  ) : (
+                    notifications.slice(0, 10).map((n) => (
+                      <button
+                        key={n.id}
+                        type="button"
+                        onClick={() => markNotificationRead(n)}
+                        className="w-full px-3 py-2 text-left hover:bg-surface-hover transition-colors flex items-start gap-2"
+                      >
+                        <span
+                          className={`mt-1.5 w-1.5 h-1.5 rounded-full flex-shrink-0 ${
+                            n.is_read ? "bg-transparent" : "bg-text-primary"
+                          }`}
+                        />
+                        <div className="min-w-0">
+                          <div className="text-xs font-medium text-text-primary truncate">
+                            {n.title}
+                          </div>
+                          <div className="text-[11px] text-text-muted line-clamp-2 mt-0.5">
+                            {n.body}
+                          </div>
+                        </div>
+                      </button>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+          <Link
+            href="/dashboard/profile"
+            title={`${user?.display_name || "User"} — My Profile`}
+            className="w-6 h-6 rounded-full bg-surface-elevated border border-border-primary hover:border-border-strong flex items-center justify-center text-[11px] font-mono font-medium text-text-primary transition-colors"
           >
             {initial}
-          </div>
+          </Link>
           <button
             type="button"
             onClick={signOut}
@@ -144,13 +293,18 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
       </header>
 
       {/* Workspace Tri-Pane Body */}
-      <div className="flex flex-1 overflow-hidden">
-        {sidebarOpen && (
-          <aside className="w-60 border-r border-border-subtle bg-surface-primary p-3 flex flex-col justify-between flex-shrink-0 text-[13px]">
+      <div className="flex flex-1 min-h-0 overflow-hidden">
+        <aside
+          aria-hidden={!sidebarOpen}
+          className={`border-r border-border-subtle bg-surface-primary flex-shrink-0 overflow-hidden transition-all duration-200 ease-out ${
+            sidebarOpen ? "w-60 opacity-100" : "w-0 opacity-0 border-r-0 pointer-events-none"
+          }`}
+        >
+          <div className="w-60 h-full p-3 flex flex-col justify-between overflow-y-auto text-xs">
             <div className="space-y-5">
               {/* Personal Scope */}
               <div>
-                <div className="text-[11px] font-medium text-text-muted uppercase tracking-wider px-2 mb-1.5">
+                <div className="text-sm font-semibold text-white tracking-wide px-2 mb-2">
                   Personal
                 </div>
                 <div className="space-y-0.5">
@@ -166,12 +320,16 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                     <Calendar className="w-4 h-4 text-text-muted" />
                     <span>Calendar & Deadlines</span>
                   </Link>
+                  <Link href="/dashboard/profile" className={navItemClass("/dashboard/profile")}>
+                    <UserCircle className="w-4 h-4 text-text-muted" />
+                    <span>My Profile</span>
+                  </Link>
                 </div>
               </div>
 
               {/* Workspace Scope */}
               <div>
-                <div className="text-[11px] font-medium text-text-muted uppercase tracking-wider px-2 mb-1.5">
+                <div className="text-sm font-semibold text-white tracking-wide px-2 mb-2">
                   Workspace
                 </div>
                 <div className="space-y-0.5">
@@ -188,7 +346,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
 
               {/* Management Scope */}
               <div>
-                <div className="text-[11px] font-medium text-text-muted uppercase tracking-wider px-2 mb-1.5">
+                <div className="text-sm font-semibold text-white tracking-wide px-2 mb-2">
                   Management
                 </div>
                 <div className="space-y-0.5">
@@ -208,13 +366,20 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
               <span className="truncate">{user?.display_name || "Connecting..."}</span>
               <span className="w-2 h-2 rounded-full bg-semantic-success flex-shrink-0" />
             </div>
-          </aside>
-        )}
+          </div>
+        </aside>
 
         <main className="flex-1 overflow-y-auto bg-surface-secondary/20 p-8">
           <div className="max-w-5xl mx-auto">{children}</div>
         </main>
       </div>
+
+      <CommandSearchModal
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        workspaceId={activeWorkspace?.id}
+        workspaceName={activeWorkspace?.name}
+      />
     </div>
   );
 }

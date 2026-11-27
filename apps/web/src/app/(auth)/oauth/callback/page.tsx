@@ -16,10 +16,9 @@ function OAuthCallbackHandler() {
 
     if (accessToken && refreshToken) {
       ApiClient.setTokens(accessToken, refreshToken);
-      const pendingRedirect =
-        typeof window !== "undefined" ? localStorage.getItem("void_post_auth_redirect") : null;
+      const pendingRedirect = ApiClient.getPostAuthRedirect();
       if (pendingRedirect) {
-        localStorage.removeItem("void_post_auth_redirect");
+        ApiClient.clearPostAuthRedirect();
         router.replace(pendingRedirect);
       } else {
         router.replace(hasWorkspace ? "/dashboard" : "/onboarding/workspace");

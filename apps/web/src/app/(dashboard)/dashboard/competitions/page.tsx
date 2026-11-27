@@ -2,12 +2,13 @@
 
 import React, { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
-import { Trophy, Plus, ArrowUpRight, Clock } from "lucide-react";
+import { Trophy, Plus, ArrowUpRight, Clock, Link2, Sparkles, Check, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DateTimePicker } from "@/components/ui/date-time-picker";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { ApiClient } from "@/lib/api";
+import { getDeadlineUrgency } from "@/lib/deadlines";
 
 interface CompetitionItem {
   id: string;
@@ -37,6 +38,23 @@ function formatDeadline(iso?: string) {
   return `${days}d left`;
 }
 
+interface ExtractedFact {
+  id: string;
+  target_field: string;
+  extracted_value: unknown;
+  confidence_score: number;
+  evidence_quote: string;
+  status: string;
+}
+
+interface StagedProposal {
+  id: string;
+  source_url?: string | null;
+  source_title?: string | null;
+  fetch_tier: string;
+  facts: ExtractedFact[];
+}
+
 export default function CompetitionsPage() {
   const { activeWorkspace } = useWorkspace();
   const [competitions, setCompetitions] = useState<CompetitionItem[]>([]);
@@ -51,6 +69,17 @@ export default function CompetitionsPage() {
   const [deadline, setDeadline] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // AI Ingestion & Staged Proposal state
+  const [showIngest, setShowIngest] = useState(false);
+  const [ingestMode, setIngestMode] = useState<"url" | "text">("url");
+  const [ingestUrl, setIngestUrl] = useState("");
+  const [ingestText, setIngestText] = useState("");
+  const [ingesting, setIngesting] = useState(false);
+  const [proposal, setProposal] = useState<StagedProposal | null>(null);
+  const [selectedFacts, setSelectedFacts] = useState<Record<string, boolean>>({});
+  const [factOverrides, setFactOverrides] = useState<Record<string, string>>({});
+  const [applying, setApplying] = useState(false);
 
   const fetchCompetitions = useCallback(async () => {
     if (!activeWorkspace) return;
@@ -104,9 +133,90 @@ export default function CompetitionsPage() {
       } else {
         setError(res.error?.message || "Failed to create competition");
       }
+    } catch (err: any) {
+      setError(err?.message || "Failed to communicate with API server");
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleIngest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeWorkspace) return;
+    setIngesting(true);
+    setError(null);
+    try {
+      const res = await ApiClient.request<StagedProposal>(
+        `/competitions/ingest-url?workspace_id=${activeWorkspace.id}`,
+        {
+          method: "POST",
+          body: JSON.stringify(
+            ingestMode === "url"
+              ? { url: ingestUrl.trim() }
+              : { raw_text: ingestText.trim() }
+          ),
+        }
+      );
+      if (!res.success || !res.data) {
+        setError(res.error?.message || "Ingestion failed.");
+        return;
+      }
+      setProposal(res.data);
+      const sel: Record<string, boolean> = {};
+      const ovr: Record<string, string> = {};
+      for (const f of res.data.facts) {
+        sel[f.id] = true;
+        ovr[f.target_field] =
+          typeof f.extracted_value === "string"
+            ? f.extracted_value
+            : JSON.stringify(f.extracted_value);
+      }
+      setSelectedFacts(sel);
+      setFactOverrides(ovr);
+    } finally {
+      setIngesting(false);
+    }
+  };
+
+  const handleApplyProposal = async () => {
+    if (!activeWorkspace || !proposal) return;
+    setApplying(true);
+    setError(null);
+    try {
+      const approvedIds = proposal.facts
+        .filter((f) => selectedFacts[f.id])
+        .map((f) => f.id);
+      const res = await ApiClient.request(
+        `/competitions/proposals/${proposal.id}/apply?workspace_id=${activeWorkspace.id}`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            approved_fact_ids: approvedIds,
+            overrides: factOverrides,
+          }),
+        }
+      );
+      if (!res.success) {
+        setError(res.error?.message || "Failed to apply proposal.");
+        return;
+      }
+      setProposal(null);
+      setIngestUrl("");
+      setIngestText("");
+      setShowIngest(false);
+      await fetchCompetitions();
+    } finally {
+      setApplying(false);
+    }
+  };
+
+  const handleRejectProposal = async () => {
+    if (!activeWorkspace || !proposal) return;
+    await ApiClient.request(
+      `/competitions/proposals/${proposal.id}/reject?workspace_id=${activeWorkspace.id}`,
+      { method: "POST" }
+    );
+    setProposal(null);
   };
 
   return (
@@ -120,11 +230,171 @@ export default function CompetitionsPage() {
             {activeWorkspace?.name} · {competitions.length} tracked
           </p>
         </div>
-        <Button size="sm" onClick={() => setShowCreate((v) => !v)} className="gap-1.5">
-          <Plus className="w-3.5 h-3.5" />
-          <span>{showCreate ? "Cancel" : "Add Competition"}</span>
-        </Button>
+        {["owner", "admin"].includes(activeWorkspace?.my_role || "") && (
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                setShowIngest((v) => !v);
+                setShowCreate(false);
+              }}
+              className="gap-1.5"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>{showIngest ? "Close Import" : "Import URL / Text"}</span>
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => {
+                setShowCreate((v) => !v);
+                setShowIngest(false);
+              }}
+              className="gap-1.5"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>{showCreate ? "Cancel" : "Add Competition"}</span>
+            </Button>
+          </div>
+        )}
       </div>
+
+      {showIngest && (
+        <div className="p-5 rounded-[12px] border border-border-primary bg-surface-primary shadow-specular-top space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <div className="text-sm font-medium text-text-primary flex items-center gap-2">
+                <Link2 className="w-4 h-4 text-text-secondary" />
+                <span>AI Competition Ingestion &amp; Staged Proposal</span>
+              </div>
+              <p className="text-[11px] text-text-muted mt-0.5">
+                SSRF-guarded URL fetcher or manual text paste. Review extracted facts before committing.
+              </p>
+            </div>
+            <div className="flex items-center rounded-[6px] border border-border-primary bg-surface-secondary/50 p-0.5 text-xs">
+              <button
+                type="button"
+                onClick={() => setIngestMode("url")}
+                className={`px-2.5 py-1 rounded-[4px] font-mono ${
+                  ingestMode === "url"
+                    ? "bg-surface-primary text-text-primary font-medium"
+                    : "text-text-muted"
+                }`}
+              >
+                URL Fetch
+              </button>
+              <button
+                type="button"
+                onClick={() => setIngestMode("text")}
+                className={`px-2.5 py-1 rounded-[4px] font-mono ${
+                  ingestMode === "text"
+                    ? "bg-surface-primary text-text-primary font-medium"
+                    : "text-text-muted"
+                }`}
+              >
+                Paste Text
+              </button>
+            </div>
+          </div>
+
+          {error && (
+            <div className="p-2.5 rounded-[6px] bg-semantic-danger/10 border border-semantic-danger/30 text-xs text-semantic-danger">
+              {error}
+            </div>
+          )}
+
+          <form onSubmit={handleIngest} className="space-y-3">
+            {ingestMode === "url" ? (
+              <div className="flex gap-2">
+                <Input
+                  required
+                  type="url"
+                  value={ingestUrl}
+                  onChange={(e) => setIngestUrl(e.target.value)}
+                  placeholder="https://devpost.com/hackathons/..."
+                  className="flex-1"
+                />
+                <Button type="submit" size="sm" disabled={ingesting}>
+                  {ingesting ? "Fetching..." : "Extract Facts"}
+                </Button>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <textarea
+                  required
+                  rows={4}
+                  value={ingestText}
+                  onChange={(e) => setIngestText(e.target.value)}
+                  placeholder="Paste hackathon announcement, rules, prize pool, and deadlines..."
+                  className="w-full p-3 rounded-[6px] border border-border-primary bg-surface-secondary/30 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-border-strong"
+                />
+                <div className="flex justify-end">
+                  <Button type="submit" size="sm" disabled={ingesting}>
+                    {ingesting ? "Extracting..." : "Extract Facts"}
+                  </Button>
+                </div>
+              </div>
+            )}
+          </form>
+
+          {proposal && (
+            <div className="pt-3 border-t border-border-subtle space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-mono text-text-secondary">
+                  Staged Proposal · {proposal.facts.length} extracted facts ({proposal.fetch_tier})
+                </span>
+                <div className="flex items-center gap-2">
+                  <Button size="sm" variant="secondary" onClick={handleRejectProposal} className="gap-1">
+                    <X className="w-3.5 h-3.5" />
+                    <span>Reject</span>
+                  </Button>
+                  <Button size="sm" onClick={handleApplyProposal} disabled={applying} className="gap-1">
+                    <Check className="w-3.5 h-3.5" />
+                    <span>{applying ? "Committing..." : "Approve & Create Competition"}</span>
+                  </Button>
+                </div>
+              </div>
+
+              <div className="divide-y divide-border-subtle border border-border-subtle rounded-[8px] bg-surface-secondary/20">
+                {proposal.facts.map((fact) => (
+                  <div key={fact.id} className="p-3 flex flex-col sm:flex-row sm:items-start gap-3">
+                    <input
+                      type="checkbox"
+                      checked={!!selectedFacts[fact.id]}
+                      onChange={(e) =>
+                        setSelectedFacts((prev) => ({ ...prev, [fact.id]: e.target.checked }))
+                      }
+                      className="mt-1"
+                    />
+                    <div className="flex-1 min-w-0 space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-mono uppercase text-text-primary">
+                          {fact.target_field.replace(/_/g, " ")}
+                        </span>
+                        <span className="text-[10px] font-mono text-text-muted">
+                          {Math.round(fact.confidence_score * 100)}% confidence
+                        </span>
+                      </div>
+                      <Input
+                        value={factOverrides[fact.target_field] ?? ""}
+                        onChange={(e) =>
+                          setFactOverrides((prev) => ({
+                            ...prev,
+                            [fact.target_field]: e.target.value,
+                          }))
+                        }
+                      />
+                      <div className="text-[11px] text-text-muted italic truncate">
+                        Evidence: &ldquo;{fact.evidence_quote}&rdquo;
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {showCreate && (
         <form
@@ -241,9 +511,25 @@ export default function CompetitionsPage() {
               <div className="col-span-2 font-mono text-[11px] capitalize text-text-muted">
                 {comp.format}
               </div>
-              <div className="col-span-2 font-mono text-[11px] text-text-secondary flex items-center gap-1 tabular-nums">
-                <Clock className="w-3 h-3 text-text-muted" />
-                <span>{formatDeadline(comp.submission_deadline)}</span>
+              <div className="col-span-2 font-mono text-[11px] text-text-secondary flex items-center gap-1.5 tabular-nums">
+                {comp.submission_deadline ? (
+                  (() => {
+                    const urgency = getDeadlineUrgency(comp.submission_deadline);
+                    return (
+                      <span
+                        className={`text-[10px] leading-none font-mono px-2 py-[3px] rounded-full inline-flex items-center gap-1 ${urgency.pillClassName}`}
+                      >
+                        <Clock className="w-2.5 h-2.5" />
+                        <span>{urgency.label}</span>
+                      </span>
+                    );
+                  })()
+                ) : (
+                  <span className="text-text-muted flex items-center gap-1">
+                    <Clock className="w-3 h-3" />
+                    <span>{formatDeadline(comp.submission_deadline)}</span>
+                  </span>
+                )}
               </div>
               <div className="col-span-1 flex justify-end text-text-muted">
                 <ArrowUpRight className="w-4 h-4" />

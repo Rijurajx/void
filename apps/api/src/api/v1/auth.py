@@ -5,9 +5,12 @@ from urllib.parse import urlencode
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import RedirectResponse
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
+from src.core.database import get_db
 from src.api.deps import get_auth_service, get_current_user
-from src.models.user import User
-from src.schemas.user import UserResponse
+from src.models.user import User, AuthIdentity
+from src.schemas.user import UserResponse, UserProfileUpdate
 from src.services.auth_service import AuthService
 from src.schemas.common import ResponseEnvelope
 from src.schemas.auth import (
@@ -198,7 +201,53 @@ async def activate_private_member(
     return ResponseEnvelope(data=tokens)
 
 
+async def _build_user_response(user: User, db: AsyncSession) -> UserResponse:
+    resp = UserResponse.model_validate(user)
+    if user.is_private_member:
+        resp.auth_provider = "private_member"
+    else:
+        providers = list(
+            (await db.execute(select(AuthIdentity.provider).where(AuthIdentity.user_id == user.id))).scalars().all()
+        )
+        if "google" in providers:
+            resp.auth_provider = "google"
+        elif providers:
+            resp.auth_provider = providers[0]
+        else:
+            resp.auth_provider = "email_password"
+    return resp
+
+
 @router.get("/me", response_model=ResponseEnvelope[UserResponse])
-async def get_me(current_user: Annotated[User, Depends(get_current_user)]):
-    """Return current authenticated user profile."""
-    return ResponseEnvelope(data=UserResponse.model_validate(current_user))
+async def get_me(
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Return current authenticated user profile and account metadata."""
+    return ResponseEnvelope(data=await _build_user_response(current_user, db))
+
+
+@router.patch("/me", response_model=ResponseEnvelope[UserResponse])
+async def update_me(
+    payload: UserProfileUpdate,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Update current user's personal and career profile details."""
+    updates = payload.model_dump(exclude_unset=True)
+    for field, value in updates.items():
+        if field == "skills_tags" and value is not None:
+            # Normalize unique trimmed tags
+            cleaned = []
+            seen = set()
+            for tag in value:
+                t = tag.strip()
+                if t and t.lower() not in seen:
+                    seen.add(t.lower())
+                    cleaned.append(t)
+            setattr(current_user, field, cleaned)
+        else:
+            setattr(current_user, field, value)
+
+    await db.flush()
+    return ResponseEnvelope(data=await _build_user_response(current_user, db))

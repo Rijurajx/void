@@ -3,9 +3,26 @@
 import React, { useEffect, useState, useCallback } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, CheckCircle2, Circle, Plus, Trash2, Users, Shield, Save } from "lucide-react";
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Circle,
+  ExternalLink,
+  FileText,
+  FolderGit2,
+  Globe,
+  Palette,
+  Plus,
+  Presentation,
+  Save,
+  Shield,
+  Trash2,
+  Users,
+  Video,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { MarkdownEditor, MarkdownViewer } from "@/components/ui/markdown-editor";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { ApiClient } from "@/lib/api";
 
@@ -14,6 +31,17 @@ interface ProjectDetail {
   name: string;
   slug: string;
   short_description?: string;
+  purpose?: string;
+  github_url?: string;
+  deployment_url?: string;
+  demo_video_url?: string;
+  docs_url?: string;
+  pitch_deck_url?: string;
+  figma_url?: string;
+  tech_stack?: string;
+  readme_markdown?: string;
+  start_date?: string;
+  target_date?: string;
   status: string;
   priority: string;
   progress_strategy: string;
@@ -68,6 +96,18 @@ export default function ProjectDetailPage() {
 
   // Editable project fields
   const [editDesc, setEditDesc] = useState("");
+  const [editPurpose, setEditPurpose] = useState("");
+  const [editReadme, setEditReadme] = useState("");
+  const [editGithubUrl, setEditGithubUrl] = useState("");
+  const [editDeploymentUrl, setEditDeploymentUrl] = useState("");
+  const [editDemoVideoUrl, setEditDemoVideoUrl] = useState("");
+  const [editDocsUrl, setEditDocsUrl] = useState("");
+  const [editPitchDeckUrl, setEditPitchDeckUrl] = useState("");
+  const [editFigmaUrl, setEditFigmaUrl] = useState("");
+  const [editTechStack, setEditTechStack] = useState("");
+  const [editStartDate, setEditStartDate] = useState("");
+  const [editTargetDate, setEditTargetDate] = useState("");
+  const [editPriority, setEditPriority] = useState("medium");
   const [editStatus, setEditStatus] = useState("planned");
   const [savingProject, setSavingProject] = useState(false);
 
@@ -94,9 +134,22 @@ export default function ProjectDetailPage() {
         ApiClient.request<WorkspaceMember[]>(`/workspaces/${activeWorkspace.id}/members`),
       ]);
       if (projRes.success && projRes.data) {
-        setProject(projRes.data);
-        setEditDesc(projRes.data.short_description || "");
-        setEditStatus(projRes.data.status);
+        const p = projRes.data;
+        setProject(p);
+        setEditDesc(p.short_description || "");
+        setEditPurpose(p.purpose || "");
+        setEditReadme(p.readme_markdown || "");
+        setEditGithubUrl(p.github_url || "");
+        setEditDeploymentUrl(p.deployment_url || "");
+        setEditDemoVideoUrl(p.demo_video_url || "");
+        setEditDocsUrl(p.docs_url || "");
+        setEditPitchDeckUrl(p.pitch_deck_url || "");
+        setEditFigmaUrl(p.figma_url || "");
+        setEditTechStack(p.tech_stack || "");
+        setEditStartDate(p.start_date || "");
+        setEditTargetDate(p.target_date || "");
+        setEditPriority(p.priority || "medium");
+        setEditStatus(p.status);
       }
       if (progRes.success && progRes.data) setProgress(progRes.data);
       if (tasksRes.success && tasksRes.data) setTasks(tasksRes.data);
@@ -123,7 +176,19 @@ export default function ProjectDetailPage() {
       await ApiClient.request(`/projects/${project.id}?workspace_id=${activeWorkspace.id}`, {
         method: "PATCH",
         body: JSON.stringify({
-          short_description: editDesc,
+          short_description: editDesc || null,
+          purpose: editPurpose || null,
+          readme_markdown: editReadme || null,
+          github_url: editGithubUrl || null,
+          deployment_url: editDeploymentUrl || null,
+          demo_video_url: editDemoVideoUrl || null,
+          docs_url: editDocsUrl || null,
+          pitch_deck_url: editPitchDeckUrl || null,
+          figma_url: editFigmaUrl || null,
+          tech_stack: editTechStack || null,
+          start_date: editStartDate || null,
+          target_date: editTargetDate || null,
+          priority: editPriority,
           status: editStatus,
         }),
       });
@@ -264,24 +329,272 @@ export default function ProjectDetailPage() {
           </div>
         </div>
 
-        {/* Description */}
+        {/* Description & Documentation */}
         {canEditProjectMeta ? (
-          <div className="flex gap-2">
-            <Input
-              value={editDesc}
-              onChange={(e) => setEditDesc(e.target.value)}
-              placeholder="Project description..."
-              className="flex-1"
-            />
-            <Button size="sm" variant="secondary" onClick={handleSaveProjectMeta} disabled={savingProject} className="gap-1.5">
-              <Save className="w-3.5 h-3.5" />
-              <span>{savingProject ? "Saving..." : "Save"}</span>
-            </Button>
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-[11px] font-mono uppercase tracking-wider text-text-muted mb-1.5">
+                  Summary &amp; Description (Markdown)
+                </label>
+                <MarkdownEditor
+                  value={editDesc}
+                  onChange={setEditDesc}
+                  minHeight={104}
+                  placeholder="Describe the project scope, architecture, and deliverables..."
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-mono uppercase tracking-wider text-text-muted mb-1.5">
+                  Purpose &amp; Problem Statement (Markdown)
+                </label>
+                <MarkdownEditor
+                  value={editPurpose}
+                  onChange={setEditPurpose}
+                  minHeight={104}
+                  placeholder="Why does this project exist? Key problem & target outcome..."
+                />
+              </div>
+            </div>
+
+            {/* Links & Stack */}
+            <div className="pt-3 border-t border-border-subtle space-y-3">
+              <div className="text-[11px] font-mono uppercase tracking-wider text-text-muted">
+                Links, Media &amp; Stack
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                <div>
+                  <label className="text-[11px] text-text-muted block mb-1">GitHub Repo URL</label>
+                  <Input
+                    value={editGithubUrl}
+                    onChange={(e) => setEditGithubUrl(e.target.value)}
+                    placeholder="https://github.com/org/repo"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] text-text-muted block mb-1">Live Deployment URL</label>
+                  <Input
+                    value={editDeploymentUrl}
+                    onChange={(e) => setEditDeploymentUrl(e.target.value)}
+                    placeholder="https://app.example.com"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] text-text-muted block mb-1">Demo Video URL</label>
+                  <Input
+                    value={editDemoVideoUrl}
+                    onChange={(e) => setEditDemoVideoUrl(e.target.value)}
+                    placeholder="https://youtu.be/..."
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] text-text-muted block mb-1">Documentation URL</label>
+                  <Input
+                    value={editDocsUrl}
+                    onChange={(e) => setEditDocsUrl(e.target.value)}
+                    placeholder="https://docs.example.com"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] text-text-muted block mb-1">Pitch Deck / Slides URL</label>
+                  <Input
+                    value={editPitchDeckUrl}
+                    onChange={(e) => setEditPitchDeckUrl(e.target.value)}
+                    placeholder="https://slides.example.com"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] text-text-muted block mb-1">Figma / Design URL</label>
+                  <Input
+                    value={editFigmaUrl}
+                    onChange={(e) => setEditFigmaUrl(e.target.value)}
+                    placeholder="https://figma.com/file/..."
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="text-[11px] text-text-muted block mb-1">Tech Stack</label>
+                  <Input
+                    value={editTechStack}
+                    onChange={(e) => setEditTechStack(e.target.value)}
+                    placeholder="Next.js 15, FastAPI, PostgreSQL, Tailwind CSS"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] text-text-muted block mb-1">Start Date</label>
+                  <Input
+                    type="date"
+                    value={editStartDate}
+                    onChange={(e) => setEditStartDate(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] text-text-muted block mb-1">Target Date</label>
+                  <Input
+                    type="date"
+                    value={editTargetDate}
+                    onChange={(e) => setEditTargetDate(e.target.value)}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Long-form README / Technical Documentation */}
+            <div className="pt-3 border-t border-border-subtle">
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-[11px] font-mono uppercase tracking-wider text-text-muted">
+                  Technical Documentation &amp; README (Markdown)
+                </label>
+                <div className="flex items-center gap-2">
+                  <select
+                    value={editPriority}
+                    onChange={(e) => setEditPriority(e.target.value)}
+                    className="h-7 rounded-[6px] bg-surface-secondary border border-border-primary px-2 text-[11px] font-mono capitalize text-text-primary"
+                  >
+                    <option value="low">low priority</option>
+                    <option value="medium">medium priority</option>
+                    <option value="high">high priority</option>
+                    <option value="urgent">urgent priority</option>
+                  </select>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    onClick={handleSaveProjectMeta}
+                    disabled={savingProject}
+                    className="gap-1.5"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>{savingProject ? "Saving..." : "Save Documentation"}</span>
+                  </Button>
+                </div>
+              </div>
+              <MarkdownEditor
+                value={editReadme}
+                onChange={setEditReadme}
+                minHeight={160}
+                placeholder="# Architecture&#10;Document setup steps, API contracts, environment variables, and key design decisions..."
+              />
+            </div>
           </div>
         ) : (
-          project.short_description && (
-            <p className="text-xs text-text-secondary">{project.short_description}</p>
-          )
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="p-3.5 rounded-[8px] border border-border-subtle bg-surface-secondary/20">
+                <div className="text-[10px] font-mono uppercase tracking-wider text-text-muted mb-1.5">
+                  Description
+                </div>
+                <MarkdownViewer content={project.short_description} />
+              </div>
+              {project.purpose && (
+                <div className="p-3.5 rounded-[8px] border border-border-subtle bg-surface-secondary/20">
+                  <div className="text-[10px] font-mono uppercase tracking-wider text-text-muted mb-1.5">
+                    Purpose
+                  </div>
+                  <MarkdownViewer content={project.purpose} />
+                </div>
+              )}
+            </div>
+
+            {project.readme_markdown && (
+              <div className="p-4 rounded-[8px] border border-border-subtle bg-surface-secondary/20">
+                <div className="text-[10px] font-mono uppercase tracking-wider text-text-muted mb-2">
+                  Technical Documentation
+                </div>
+                <MarkdownViewer content={project.readme_markdown} />
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Quick Links Bar (visible to all roles when any link is set) */}
+        {(project.github_url ||
+          project.deployment_url ||
+          project.demo_video_url ||
+          project.docs_url ||
+          project.pitch_deck_url ||
+          project.figma_url ||
+          project.tech_stack) && (
+          <div className="pt-3 border-t border-border-subtle flex flex-wrap items-center gap-2">
+            {project.github_url && (
+              <a
+                href={project.github_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border border-border-subtle bg-surface-secondary/50 hover:bg-surface-hover text-xs text-text-primary transition-colors"
+              >
+                <FolderGit2 className="w-3.5 h-3.5 text-text-muted" />
+                <span>GitHub</span>
+                <ExternalLink className="w-3 h-3 text-text-muted" />
+              </a>
+            )}
+            {project.deployment_url && (
+              <a
+                href={project.deployment_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border border-border-subtle bg-surface-secondary/50 hover:bg-surface-hover text-xs text-text-primary transition-colors"
+              >
+                <Globe className="w-3.5 h-3.5 text-text-muted" />
+                <span>Live Deployment</span>
+                <ExternalLink className="w-3 h-3 text-text-muted" />
+              </a>
+            )}
+            {project.demo_video_url && (
+              <a
+                href={project.demo_video_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border border-border-subtle bg-surface-secondary/50 hover:bg-surface-hover text-xs text-text-primary transition-colors"
+              >
+                <Video className="w-3.5 h-3.5 text-text-muted" />
+                <span>Demo Video</span>
+                <ExternalLink className="w-3 h-3 text-text-muted" />
+              </a>
+            )}
+            {project.docs_url && (
+              <a
+                href={project.docs_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border border-border-subtle bg-surface-secondary/50 hover:bg-surface-hover text-xs text-text-primary transition-colors"
+              >
+                <FileText className="w-3.5 h-3.5 text-text-muted" />
+                <span>Docs</span>
+                <ExternalLink className="w-3 h-3 text-text-muted" />
+              </a>
+            )}
+            {project.pitch_deck_url && (
+              <a
+                href={project.pitch_deck_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border border-border-subtle bg-surface-secondary/50 hover:bg-surface-hover text-xs text-text-primary transition-colors"
+              >
+                <Presentation className="w-3.5 h-3.5 text-text-muted" />
+                <span>Pitch Deck</span>
+                <ExternalLink className="w-3 h-3 text-text-muted" />
+              </a>
+            )}
+            {project.figma_url && (
+              <a
+                href={project.figma_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border border-border-subtle bg-surface-secondary/50 hover:bg-surface-hover text-xs text-text-primary transition-colors"
+              >
+                <Palette className="w-3.5 h-3.5 text-text-muted" />
+                <span>Figma</span>
+                <ExternalLink className="w-3 h-3 text-text-muted" />
+              </a>
+            )}
+            {project.tech_stack && (
+              <span className="ml-auto text-[11px] font-mono text-text-muted">
+                Stack: <span className="text-text-secondary">{project.tech_stack}</span>
+              </span>
+            )}
+          </div>
         )}
 
         {/* Real-time Progress Bar */}

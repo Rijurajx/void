@@ -25,6 +25,7 @@ from src.schemas.competition import (
     TrackCreate,
     TrackResponse,
     RoundCreate,
+    RoundUpdate,
     RoundResponse,
     SubmissionCreate,
     SubmissionResponse,
@@ -136,7 +137,19 @@ async def get_competition(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Competition not found")
 
     linked = await comp_service.get_linked_projects(comp.id)
+    ws_role = await authz_service.get_workspace_role(current_user.id, workspace_id)
+    if ws_role in ("owner", "admin"):
+        my_role = ws_role
+    else:
+        g_stmt = select(ResourceAccessGrant.role).where(
+            ResourceAccessGrant.user_id == current_user.id,
+            ResourceAccessGrant.resource_type == "competition",
+            ResourceAccessGrant.resource_id == comp_id,
+        )
+        my_role = (await db.execute(g_stmt)).scalar_one_or_none() or "viewer"
+
     detail = CompetitionDetailResponse.model_validate(comp)
+    detail.my_role = my_role
     detail.linked_projects = linked
     return ResponseEnvelope(data=detail)
 
@@ -209,6 +222,32 @@ async def add_round(
     )
     rnd = CompetitionRound(competition_id=comp_id, **payload.model_dump())
     db.add(rnd)
+    await db.flush()
+    return ResponseEnvelope(data=RoundResponse.model_validate(rnd))
+
+
+@router.patch("/{comp_id}/rounds/{round_id}", response_model=ResponseEnvelope[RoundResponse])
+async def update_round(
+    comp_id: uuid.UUID,
+    round_id: uuid.UUID,
+    workspace_id: Annotated[uuid.UUID, Query(...)],
+    payload: RoundUpdate,
+    current_user: Annotated[User, Depends(get_current_user)],
+    authz_service: Annotated[AuthorizationService, Depends(get_authorization_service)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    await authz_service.assert_capability(
+        user=current_user,
+        workspace_id=workspace_id,
+        required_capability="competition.update",
+        resource_type="competition",
+        resource_id=comp_id,
+    )
+    rnd = await db.get(CompetitionRound, round_id)
+    if not rnd or rnd.competition_id != comp_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Round not found")
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(rnd, field, value)
     await db.flush()
     return ResponseEnvelope(data=RoundResponse.model_validate(rnd))
 

@@ -69,6 +69,14 @@ class RoundCreate(BaseModel):
     deliverables: Optional[str] = None
 
 
+class RoundUpdate(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=150)
+    round_order: Optional[int] = None
+    status: Optional[str] = None
+    deadline: Optional[datetime] = None
+    deliverables: Optional[str] = None
+
+
 class RoundResponse(BaseModel):
     id: uuid.UUID
     competition_id: uuid.UUID
@@ -150,6 +158,7 @@ class CompetitionResponse(BaseModel):
 
 
 class CompetitionDetailResponse(CompetitionResponse):
+    my_role: Optional[str] = None
     tracks: List[TrackResponse] = []
     rounds: List[RoundResponse] = []
     linked_projects: List[LinkedProjectSummary] = []
