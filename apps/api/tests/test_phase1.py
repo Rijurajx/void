@@ -1,0 +1,76 @@
+import uuid
+from datetime import datetime, timezone
+from src.core.security import (
+    hash_password,
+    verify_password,
+    generate_secure_token,
+    create_access_token,
+    decode_token,
+)
+from src.services.authorization_service import ROLE_CAPABILITIES, RESOURCE_ROLE_CAPABILITIES
+
+
+def test_argon2id_password_hashing():
+    """Verify that password hashing uses memory-hard Argon2id and validates correctly."""
+    raw_pass = "SuperSecretPassword123!"
+    hashed = hash_password(raw_pass)
+
+    assert hashed.startswith("$argon2id$")
+    assert verify_password(raw_pass, hashed) is True
+    assert verify_password("WrongPassword!", hashed) is False
+
+
+def test_jwt_claims_and_private_member_isolation():
+    """Verify that JWT tokens encode and decode subject, expiry, and private member claims."""
+    user_id = uuid.uuid4()
+    workspace_id = uuid.uuid4()
+
+    # Standard User Token
+    std_token = create_access_token(
+        subject=str(user_id),
+        scoped_workspace_id=None,
+        is_private_member=False
+    )
+    std_payload = decode_token(std_token)
+    assert std_payload["sub"] == str(user_id)
+    assert std_payload["is_private"] is False
+    assert std_payload["scoped_workspace_id"] is None
+
+    # Workspace-Scoped Private Member Token
+    priv_token = create_access_token(
+        subject=str(user_id),
+        scoped_workspace_id=str(workspace_id),
+        is_private_member=True
+    )
+    priv_payload = decode_token(priv_token)
+    assert priv_payload["sub"] == str(user_id)
+    assert priv_payload["is_private"] is True
+    assert priv_payload["scoped_workspace_id"] == str(workspace_id)
+
+
+def test_private_member_invitation_secret_entropy():
+    """Verify high entropy tokens for private member invitation secrets."""
+    token1 = generate_secure_token(24)
+    token2 = generate_secure_token(24)
+    assert len(token1) >= 24
+    assert token1 != token2
+
+
+def test_capbac_role_capability_mappings():
+    """Verify CapBAC capability mappings for workspace and resource roles."""
+    # Owner must have administrative and project capabilities
+    owner_caps = ROLE_CAPABILITIES["owner"]
+    assert "workspace.manage_members" in owner_caps
+    assert "project.create" in owner_caps
+    assert "branch.merge" in owner_caps
+
+    # Member has read capabilities, not admin
+    member_caps = ROLE_CAPABILITIES["member"]
+    assert "workspace.read" in member_caps
+    assert "workspace.manage_members" not in member_caps
+
+    # Contributor resource role
+    contributor_caps = RESOURCE_ROLE_CAPABILITIES["contributor"]
+    assert "project.read" in contributor_caps
+    assert "task.create" in contributor_caps
+    assert "branch.merge" not in contributor_caps  # Only Maintainer can merge

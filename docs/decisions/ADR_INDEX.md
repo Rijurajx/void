@@ -1,0 +1,13 @@
+# ARCHITECTURE DECISION RECORD INDEX — VOID
+
+This index catalog tracks all consequential architectural decisions made in VOID.
+
+| ADR ID | Title | Status | Date | Decision Summary |
+| :--- | :--- | :--- | :--- | :--- |
+| [ADR-0001](file:///Users/rijuraj/Abyss/personal%20codes/void/docs/decisions/0001-hybrid-relational-custom-properties.md) | Hybrid Relational Custom Properties | `Accepted` | 2026-11-27 | JSONB attribute cache + GIN indexing + normalized definitions + relational junctions for entity references. |
+| [ADR-0002](file:///Users/rijuraj/Abyss/personal%20codes/void/docs/decisions/0002-unified-identity-for-standard-and-private-members.md) | Unified Identity for Standard & Private Members | `Accepted` | 2026-11-27 | Single `users` table with `scoped_workspace_id` and polymorphic credentials, sharing a single CapBAC authorization engine. |
+| [ADR-0003](file:///Users/rijuraj/Abyss/personal%20codes/void/docs/decisions/0003-git-inspired-block-level-branching-and-three-way-merge.md) | Block-Level Branching & 3-Way Merging | `Accepted` | 2026-11-27 | Materialized revision snapshots with SHA-256 block hashes, advisory locking (`pg_advisory_xact_lock`), operational data kept shared. |
+| [ADR-0004](file:///Users/rijuraj/Abyss/personal%20codes/void/docs/decisions/0004-postgresql-backed-transactional-job-scheduling.md) | PostgreSQL Transactional Job Queue | `Accepted` | 2026-11-27 | `scheduled_jobs` table using `FOR UPDATE SKIP LOCKED`. Zero Redis requirement for Phases 0–3, 100% ACID consistency. |
+| [ADR-0005](file:///Users/rijuraj/Abyss/personal%20codes/void/docs/decisions/0005-multi-tier-ssrf-hardened-ai-ingestion-pipeline.md) | Multi-Tier SSRF-Hardened AI Ingestion | `Accepted` | 2026-11-27 | Pre-flight DNS validation against private IPs + Tier 1 HTTP + Tier 2 Headless Browser + human approval for proposal diffs. |
+| [ADR-0006](file:///Users/rijuraj/Abyss/personal%20codes/void/docs/decisions/0006-modular-monolith-fastapi-nextjs.md) | Modular Monolith with FastAPI and Next.js | `Accepted` | 2026-11-27 | Next.js 15 App Router Frontend + FastAPI Python 3.12 Backend + PostgreSQL 16. Fast velocity, low hosting cost. |
+| [ADR-0007](file:///Users/rijuraj/Abyss/personal%20codes/void/docs/decisions/0007-supabase-as-managed-cloud-database-and-storage.md) | Supabase as Managed Cloud PostgreSQL & Storage | `Accepted` | 2026-11-27 | Supabase provisions managed PostgreSQL 16 & S3-compatible storage. FastAPI connects via asyncpg for 100% domain logic control. |

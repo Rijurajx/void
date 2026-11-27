@@ -1,0 +1,40 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from typing import Optional
+
+
+class Settings(BaseSettings):
+    PROJECT_NAME: str = "void"
+    API_V1_PREFIX: str = "/api/v1"
+    ENVIRONMENT: str = "development"
+    LOG_LEVEL: str = "INFO"
+
+    # Database
+    # Default fallback to sqlite+aiosqlite for unit tests or local fallback, or Supabase PostgreSQL
+    DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/postgres"
+    DATABASE_URL_SYNC: str = "postgresql://postgres:postgres@localhost:5432/postgres"
+
+    # JWT Authentication
+    JWT_SECRET_KEY: str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    JWT_ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 30
+
+    # Origins
+    FRONTEND_ORIGIN: str = "http://localhost:3000"
+
+    # Supabase credentials (optional for backend queries, used for storage signed URLs)
+    SUPABASE_URL: Optional[str] = None
+    SUPABASE_ANON_KEY: Optional[str] = None
+    SUPABASE_SERVICE_ROLE_KEY: Optional[str] = None
+
+    # AI
+    GEMINI_API_KEY: Optional[str] = None
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore"
+    )
+
+
+settings = Settings()
