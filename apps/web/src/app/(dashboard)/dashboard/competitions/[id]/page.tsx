@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState, useCallback } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -13,6 +13,7 @@ import {
   Layers,
   Users,
   Shield,
+  Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -104,8 +105,11 @@ const LIFECYCLE_STAGES = [
 
 export default function CompetitionDetailPage() {
   const params = useParams<{ id: string }>();
+  const router = useRouter();
   const compId = params.id;
   const { activeWorkspace } = useWorkspace();
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deletingComp, setDeletingComp] = useState(false);
 
   const [comp, setComp] = useState<CompetitionDetail | null>(null);
   const [allProjects, setAllProjects] = useState<WorkspaceProject[]>([]);
@@ -290,8 +294,25 @@ export default function CompetitionDetailPage() {
     (p) => !comp.linked_projects.some((lp) => lp.project_id === p.id)
   );
   const compRole = comp.my_role || "viewer";
-  const canEditComp = ["owner", "admin", "maintainer", "editor"].includes(compRole);
-  const canManageCompMembers = ["owner", "admin", "maintainer"].includes(compRole);
+  const canEditComp = ["owner", "co_owner", "admin", "maintainer", "editor"].includes(compRole);
+  const canManageCompMembers = ["owner", "co_owner", "admin", "maintainer"].includes(compRole);
+  const canDeleteComp = ["owner", "co_owner", "admin"].includes(compRole);
+
+  const handleDeleteComp = async () => {
+    if (!activeWorkspace || !comp || !canDeleteComp) return;
+    setDeletingComp(true);
+    try {
+      const res = await ApiClient.request(
+        `/competitions/${comp.id}?workspace_id=${activeWorkspace.id}`,
+        { method: "DELETE" }
+      );
+      if (res.success) {
+        router.push("/dashboard/competitions");
+      }
+    } finally {
+      setDeletingComp(false);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -356,6 +377,39 @@ export default function CompetitionDetailPage() {
               </span>
             )}
           </div>
+
+          {canDeleteComp && (
+            confirmDelete ? (
+              <div className="flex items-center gap-1.5 font-mono text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(false)}
+                  disabled={deletingComp}
+                  className="h-8 px-2.5 rounded-[6px] border border-border-primary bg-surface-secondary text-text-secondary hover:text-text-primary"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDeleteComp}
+                  disabled={deletingComp}
+                  className="h-8 px-2.5 rounded-[6px] bg-semantic-danger text-white hover:bg-semantic-danger/90"
+                >
+                  {deletingComp ? "Deleting..." : "Confirm"}
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(true)}
+                title="Delete hackathon"
+                className="h-8 px-2.5 rounded-[6px] border border-border-primary bg-surface-secondary text-text-muted hover:text-semantic-danger hover:border-semantic-danger/40 inline-flex items-center gap-1.5 font-mono text-[11px] transition-colors"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Delete</span>
+              </button>
+            )
+          )}
         </div>
       </div>
 
@@ -623,7 +677,7 @@ export default function CompetitionDetailPage() {
             >
               <option value="">Select workspace member...</option>
               {wsMembers
-                .filter((m) => m.role !== "owner" && m.role !== "admin")
+                .filter((m) => !["owner", "co_owner", "admin"].includes(m.role))
                 .map((m) => (
                   <option key={m.user_id} value={m.user_id}>
                     {m.display_name || m.email || m.user_id}

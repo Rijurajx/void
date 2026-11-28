@@ -177,7 +177,7 @@ export default function DashboardPage() {
             {projects.length} projects · {competitions.length} competitions
           </p>
         </div>
-        {["owner", "admin"].includes(activeWorkspace.my_role || "") && (
+        {["owner", "co_owner", "admin"].includes(activeWorkspace.my_role || "") && (
           <div className="flex items-center gap-2">
             <Link href="/dashboard/projects">
               <Button size="sm" variant="secondary" className="gap-1.5">

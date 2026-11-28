@@ -231,7 +231,7 @@ export default function CompetitionsPage() {
             {activeWorkspace?.name} · {competitions.length} tracked
           </p>
         </div>
-        {["owner", "admin"].includes(activeWorkspace?.my_role || "") && (
+        {["owner", "co_owner", "admin"].includes(activeWorkspace?.my_role || "") && (
           <div className="flex items-center gap-2">
             <Button
               size="sm"
@@ -480,7 +480,7 @@ export default function CompetitionsPage() {
         <div className="p-12 rounded-[12px] border border-dashed border-border-primary text-center">
           <Trophy className="w-6 h-6 text-text-muted mx-auto mb-3" />
           <p className="text-sm text-text-primary font-medium mb-1">No competitions tracked yet</p>
-          {["owner", "admin"].includes(activeWorkspace?.my_role || "") ? (
+          {["owner", "co_owner", "admin"].includes(activeWorkspace?.my_role || "") ? (
             <>
               <p className="text-xs text-text-muted mb-4">
                 Track hackathons, link projects with permission inheritance, and freeze submission snapshots.

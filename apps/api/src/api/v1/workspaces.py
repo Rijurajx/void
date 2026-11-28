@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Annotated, List
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, delete
 from src.core.database import get_db
 from src.core.config import settings
 from src.core.security import generate_secure_token, hash_token_sha256
@@ -31,6 +31,7 @@ from src.schemas.workspace import (
     WorkspaceInviteResponse,
     WorkspaceAcceptInviteRequest,
     WorkspaceInviteInspectResponse,
+    WorkspaceMemberRoleUpdate,
 )
 from src.schemas.auth import (
     PrivateMemberProvisionRequest,
@@ -446,3 +447,172 @@ async def accept_workspace_invitation(
             "workspace_name": workspace.name if workspace else "",
         }
     )
+
+
+@router.delete("/{workspace_id}", response_model=ResponseEnvelope[dict])
+async def delete_workspace(
+    workspace_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    authz_service: Annotated[AuthorizationService, Depends(get_authorization_service)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Permanently delete a workspace and all its data. Strictly owner-only ('workspace.delete')."""
+    await authz_service.assert_capability(
+        user=current_user,
+        workspace_id=workspace_id,
+        required_capability="workspace.delete",
+    )
+    workspace = await db.get(Workspace, workspace_id)
+    if not workspace:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+
+    await db.execute(delete(Workspace).where(Workspace.id == workspace_id))
+    await db.flush()
+    return ResponseEnvelope(data={"deleted": True, "id": str(workspace_id)})
+
+
+@router.patch("/{workspace_id}/members/{target_user_id}/role", response_model=ResponseEnvelope[WorkspaceMembershipResponse])
+async def update_member_role(
+    workspace_id: uuid.UUID,
+    target_user_id: uuid.UUID,
+    payload: WorkspaceMemberRoleUpdate,
+    current_user: Annotated[User, Depends(get_current_user)],
+    authz_service: Annotated[AuthorizationService, Depends(get_authorization_service)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """
+    Update a workspace member's role or transfer ownership.
+    Strictly owner-only. If the owner demotes themselves, they must specify
+    new_owner_user_id (another existing member or co-owner) so the workspace always has an owner.
+    """
+    caller_role = await authz_service.get_workspace_role(current_user.id, workspace_id)
+    if caller_role != "owner":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the workspace owner can change member roles or transfer ownership",
+        )
+
+    workspace = await db.get(Workspace, workspace_id)
+    if not workspace:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+
+    target_mem = (
+        await db.execute(
+            select(WorkspaceMembership).where(
+                WorkspaceMembership.workspace_id == workspace_id,
+                WorkspaceMembership.user_id == target_user_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not target_mem:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace member not found")
+
+    if target_user_id == current_user.id:
+        if payload.role != "owner":
+            if not payload.new_owner_user_id or payload.new_owner_user_id == current_user.id:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="A workspace must have an owner. Select another member or co-owner to promote to owner before demoting yourself.",
+                )
+            new_owner_mem = (
+                await db.execute(
+                    select(WorkspaceMembership).where(
+                        WorkspaceMembership.workspace_id == workspace_id,
+                        WorkspaceMembership.user_id == payload.new_owner_user_id,
+                    )
+                )
+            ).scalar_one_or_none()
+            if not new_owner_mem:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Selected new owner is not a member of this workspace",
+                )
+            new_owner_mem.role = "owner"
+            workspace.owner_id = new_owner_mem.user_id
+            target_mem.role = payload.role
+    else:
+        if payload.role == "owner":
+            caller_mem = (
+                await db.execute(
+                    select(WorkspaceMembership).where(
+                        WorkspaceMembership.workspace_id == workspace_id,
+                        WorkspaceMembership.user_id == current_user.id,
+                    )
+                )
+            ).scalar_one_or_none()
+            if caller_mem:
+                caller_mem.role = "co_owner"
+            workspace.owner_id = target_user_id
+            target_mem.role = "owner"
+        else:
+            target_mem.role = payload.role
+
+    await db.flush()
+    target_user = await db.get(User, target_user_id)
+    return ResponseEnvelope(
+        data=WorkspaceMembershipResponse(
+            id=target_mem.id,
+            workspace_id=target_mem.workspace_id,
+            user_id=target_mem.user_id,
+            role=target_mem.role,
+            display_name=target_user.display_name if target_user else None,
+            email=target_user.email if target_user else None,
+            is_private_member=target_user.is_private_member if target_user else False,
+            created_at=target_mem.created_at,
+        )
+    )
+
+
+@router.delete("/{workspace_id}/members/{target_user_id}", response_model=ResponseEnvelope[dict])
+async def revoke_workspace_member(
+    workspace_id: uuid.UUID,
+    target_user_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    authz_service: Annotated[AuthorizationService, Depends(get_authorization_service)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """
+    Revoke a member from the workspace and clean up their resource grants.
+    Requires 'workspace.manage_members'. Nobody (including co-owners) can revoke the owner.
+    """
+    await authz_service.assert_capability(
+        user=current_user,
+        workspace_id=workspace_id,
+        required_capability="workspace.manage_members",
+    )
+
+    workspace = await db.get(Workspace, workspace_id)
+    if not workspace:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+
+    target_mem = (
+        await db.execute(
+            select(WorkspaceMembership).where(
+                WorkspaceMembership.workspace_id == workspace_id,
+                WorkspaceMembership.user_id == target_user_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not target_mem:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace member not found")
+
+    if target_mem.role == "owner" or target_user_id == workspace.owner_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Cannot revoke the workspace owner",
+        )
+    if target_user_id == current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot revoke yourself from the workspace",
+        )
+
+    await db.execute(
+        delete(ResourceAccessGrant).where(
+            ResourceAccessGrant.workspace_id == workspace_id,
+            ResourceAccessGrant.user_id == target_user_id,
+        )
+    )
+    await db.delete(target_mem)
+    await db.flush()
+    return ResponseEnvelope(data={"revoked": True, "user_id": str(target_user_id)})

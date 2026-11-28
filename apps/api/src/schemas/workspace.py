@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import Optional
+from typing import Literal, Optional
 from pydantic import BaseModel, EmailStr, Field, ConfigDict
 
 
@@ -47,7 +47,12 @@ class WorkspaceMembershipResponse(BaseModel):
 
 class WorkspaceInviteRequest(BaseModel):
     email: EmailStr
-    role: str = "member"
+    role: Literal["co_owner", "admin", "member", "guest"] = "member"
+
+
+class WorkspaceMemberRoleUpdate(BaseModel):
+    role: Literal["owner", "co_owner", "admin", "member", "guest"]
+    new_owner_user_id: Optional[uuid.UUID] = None
 
 
 class WorkspaceInviteResponse(BaseModel):

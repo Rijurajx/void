@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState, useCallback } from "react";
-import { ShieldCheck, UserPlus, Mail, Copy, Check } from "lucide-react";
+import { ShieldCheck, UserPlus, Mail, Copy, Check, Trash2, ArrowUpDown } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useWorkspace } from "@/components/providers/workspace-provider";
@@ -31,9 +31,17 @@ interface InviteResult {
 }
 
 export default function MembersPage() {
-  const { activeWorkspace } = useWorkspace();
+  const { activeWorkspace, refreshWorkspaces } = useWorkspace();
   const [members, setMembers] = useState<MemberItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const [rosterError, setRosterError] = useState<string | null>(null);
+  const [busyMemberId, setBusyMemberId] = useState<string | null>(null);
+
+  // Owner self-demotion state
+  const [selfDemoteOpen, setSelfDemoteOpen] = useState(false);
+  const [selfDemoteRole, setSelfDemoteRole] = useState<"co_owner" | "member">("co_owner");
+  const [newOwnerUserId, setNewOwnerUserId] = useState("");
 
   // Private Member state
   const [displayName, setDisplayName] = useState("");
@@ -55,16 +63,73 @@ export default function MembersPage() {
     if (!activeWorkspace) return;
     setLoading(true);
     try {
-      const res = await ApiClient.request<MemberItem[]>(
-        `/workspaces/${activeWorkspace.id}/members`
-      );
+      const [res, meRes] = await Promise.all([
+        ApiClient.request<MemberItem[]>(`/workspaces/${activeWorkspace.id}/members`),
+        ApiClient.request<{ id: string }>("/auth/me"),
+      ]);
       if (res.success && res.data) {
         setMembers(res.data);
+      }
+      if (meRes.success && meRes.data) {
+        setCurrentUserId(meRes.data.id);
       }
     } finally {
       setLoading(false);
     }
   }, [activeWorkspace]);
+
+  const isOwner = activeWorkspace?.my_role === "owner";
+  const canManageMembers = ["owner", "co_owner", "admin"].includes(activeWorkspace?.my_role || "");
+
+  const handleChangeRole = async (
+    targetUserId: string,
+    nextRole: string,
+    transferOwnerId?: string
+  ) => {
+    if (!activeWorkspace) return;
+    setBusyMemberId(targetUserId);
+    setRosterError(null);
+    try {
+      const res = await ApiClient.request(
+        `/workspaces/${activeWorkspace.id}/members/${targetUserId}/role`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({
+            role: nextRole,
+            new_owner_user_id: transferOwnerId || null,
+          }),
+        }
+      );
+      if (!res.success) {
+        setRosterError(res.error?.message || "Failed to update role.");
+        return;
+      }
+      setSelfDemoteOpen(false);
+      setNewOwnerUserId("");
+      await Promise.all([fetchMembers(), refreshWorkspaces()]);
+    } finally {
+      setBusyMemberId(null);
+    }
+  };
+
+  const handleRevokeMember = async (targetUserId: string) => {
+    if (!activeWorkspace) return;
+    setBusyMemberId(targetUserId);
+    setRosterError(null);
+    try {
+      const res = await ApiClient.request(
+        `/workspaces/${activeWorkspace.id}/members/${targetUserId}`,
+        { method: "DELETE" }
+      );
+      if (!res.success) {
+        setRosterError(res.error?.message || "Failed to revoke member.");
+        return;
+      }
+      await fetchMembers();
+    } finally {
+      setBusyMemberId(null);
+    }
+  };
 
   useEffect(() => {
     fetchMembers();
@@ -144,6 +209,7 @@ export default function MembersPage() {
       </div>
 
       {/* Invite Existing Registered User by Email */}
+      {canManageMembers && (
       <div className="p-5 rounded-[12px] border border-border-primary bg-surface-primary shadow-specular-top space-y-4">
         <div className="flex items-center gap-2 text-sm font-medium text-text-primary">
           <Mail className="w-4 h-4 text-text-secondary" />
@@ -171,6 +237,7 @@ export default function MembersPage() {
             className="h-8 rounded-[6px] bg-surface-primary border border-border-primary px-2.5 text-xs text-text-primary"
           >
             <option value="member">Member (Zero default access)</option>
+            <option value="co_owner">Co-Owner (Full access except delete/revoke owner)</option>
             <option value="guest">Guest</option>
           </select>
           <Button type="submit" disabled={inviting}>
@@ -206,8 +273,10 @@ export default function MembersPage() {
           </div>
         )}
       </div>
+      )}
 
       {/* Provision Private Member Form */}
+      {canManageMembers && (
       <div className="p-5 rounded-[12px] border border-border-primary bg-surface-primary shadow-specular-top space-y-4">
         <div className="flex items-center gap-2 text-sm font-medium text-text-primary">
           <UserPlus className="w-4 h-4 text-text-secondary" />
@@ -235,6 +304,7 @@ export default function MembersPage() {
             className="h-8 rounded-[6px] bg-surface-primary border border-border-primary px-2.5 text-xs text-text-primary"
           >
             <option value="member">Member (Zero default resource access)</option>
+            <option value="co_owner">Co-Owner (Full access except delete/revoke owner)</option>
             <option value="guest">Guest</option>
           </select>
           <Button type="submit" variant="secondary" disabled={provisioning}>
@@ -268,39 +338,147 @@ export default function MembersPage() {
           </div>
         )}
       </div>
+      )}
 
       {/* Member Roster */}
+      {rosterError && (
+        <div className="p-2.5 rounded-[6px] bg-semantic-danger/10 border border-semantic-danger/30 text-xs text-semantic-danger">
+          {rosterError}
+        </div>
+      )}
+
+      {isOwner && selfDemoteOpen && (
+        <div className="p-4 rounded-[12px] border border-border-primary bg-surface-primary space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-text-primary flex items-center gap-1.5">
+              <ArrowUpDown className="w-3.5 h-3.5 text-text-secondary" />
+              Transfer Ownership &amp; Demote Yourself
+            </span>
+            <button
+              type="button"
+              onClick={() => setSelfDemoteOpen(false)}
+              className="text-[11px] font-mono text-text-muted hover:text-text-primary"
+            >
+              Cancel
+            </button>
+          </div>
+          {members.filter((m) => m.user_id !== currentUserId).length === 0 ? (
+            <p className="text-xs text-text-muted">
+              A workspace must always have an owner. Invite another member or co-owner before demoting yourself.
+            </p>
+          ) : (
+            <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
+              <select
+                value={newOwnerUserId}
+                onChange={(e) => setNewOwnerUserId(e.target.value)}
+                className="h-8 flex-1 rounded-[6px] bg-surface-primary border border-border-primary px-2.5 text-xs text-text-primary"
+              >
+                <option value="">Select new workspace owner...</option>
+                {members
+                  .filter((m) => m.user_id !== currentUserId)
+                  .map((m) => (
+                    <option key={m.user_id} value={m.user_id}>
+                      {m.display_name || m.email || m.user_id} ({m.role.replace("_", " ")})
+                    </option>
+                  ))}
+              </select>
+              <select
+                value={selfDemoteRole}
+                onChange={(e) => setSelfDemoteRole(e.target.value as "co_owner" | "member")}
+                className="h-8 rounded-[6px] bg-surface-primary border border-border-primary px-2.5 text-xs text-text-primary"
+              >
+                <option value="co_owner">Demote self to Co-Owner</option>
+                <option value="member">Demote self to Member</option>
+              </select>
+              <Button
+                type="button"
+                disabled={!newOwnerUserId || busyMemberId === currentUserId}
+                onClick={() =>
+                  currentUserId && handleChangeRole(currentUserId, selfDemoteRole, newOwnerUserId)
+                }
+              >
+                {busyMemberId === currentUserId ? "Transferring..." : "Confirm Transfer"}
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="border border-border-primary rounded-[12px] bg-surface-primary overflow-hidden">
         <div className="grid grid-cols-12 px-4 py-2.5 border-b border-border-subtle text-[11px] font-medium text-text-muted uppercase tracking-wider">
-          <div className="col-span-5">Member</div>
-          <div className="col-span-4">Identity Mode</div>
-          <div className="col-span-3 text-right">Workspace Role</div>
+          <div className="col-span-4">Member</div>
+          <div className="col-span-3">Identity Mode</div>
+          <div className="col-span-2">Role</div>
+          <div className="col-span-3 text-right">Actions</div>
         </div>
 
         {loading ? (
           <div className="p-8 text-center text-xs font-mono text-text-muted">Loading members...</div>
         ) : (
-          members.map((m) => (
-            <div
-              key={m.id}
-              className="grid grid-cols-12 px-4 py-3 border-b border-border-subtle last:border-b-0 items-center text-xs"
-            >
-              <div className="col-span-5 min-w-0 pr-3">
-                <div className="font-medium text-text-primary truncate">
-                  {m.display_name || "Unnamed User"}
+          members.map((m) => {
+            const isSelf = m.user_id === currentUserId;
+            const isTargetOwner = m.role === "owner";
+            const isBusy = busyMemberId === m.user_id;
+            return (
+              <div
+                key={m.id}
+                className="grid grid-cols-12 px-4 py-3 border-b border-border-subtle last:border-b-0 items-center text-xs gap-2"
+              >
+                <div className="col-span-4 min-w-0 pr-2">
+                  <div className="font-medium text-text-primary truncate">
+                    {m.display_name || "Unnamed User"}
+                    {isSelf && <span className="ml-1.5 text-[10px] font-mono text-text-muted">(you)</span>}
+                  </div>
+                  {m.email && (
+                    <div className="text-[11px] text-text-muted truncate font-mono">{m.email}</div>
+                  )}
                 </div>
-                {m.email && (
-                  <div className="text-[11px] text-text-muted truncate font-mono">{m.email}</div>
-                )}
+                <div className="col-span-3 font-mono text-[11px] text-text-secondary">
+                  {m.is_private_member ? "Private (Scoped)" : "Standard"}
+                </div>
+                <div className="col-span-2 font-mono text-[11px] capitalize text-text-primary">
+                  {m.role.replace("_", "-")}
+                </div>
+                <div className="col-span-3 flex items-center justify-end gap-1.5 flex-wrap">
+                  {isOwner && isSelf && (
+                    <button
+                      type="button"
+                      onClick={() => setSelfDemoteOpen((prev) => !prev)}
+                      className="px-2 py-1 rounded border border-border-primary bg-surface-secondary hover:bg-surface-hover text-[11px] font-mono text-text-secondary hover:text-text-primary transition-colors"
+                    >
+                      Demote Self
+                    </button>
+                  )}
+                  {isOwner && !isSelf && (
+                    <>
+                      <select
+                        disabled={isBusy}
+                        value={m.role}
+                        onChange={(e) => handleChangeRole(m.user_id, e.target.value)}
+                        className="h-7 rounded-[6px] bg-surface-secondary border border-border-primary px-1.5 text-[11px] font-mono text-text-primary"
+                      >
+                        <option value="member">Member</option>
+                        <option value="co_owner">Co-Owner</option>
+                        <option value="owner">Make Owner</option>
+                        <option value="guest">Guest</option>
+                      </select>
+                    </>
+                  )}
+                  {canManageMembers && !isSelf && !isTargetOwner && (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => handleRevokeMember(m.user_id)}
+                      title="Revoke from workspace"
+                      className="p-1.5 rounded border border-border-subtle text-text-muted hover:text-semantic-danger hover:border-semantic-danger/40 transition-colors disabled:opacity-50"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
               </div>
-              <div className="col-span-4 font-mono text-[11px] text-text-secondary">
-                {m.is_private_member ? "Private (Workspace-Scoped)" : "Standard Account"}
-              </div>
-              <div className="col-span-3 text-right font-mono text-[11px] capitalize text-text-primary">
-                {m.role}
-              </div>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
     </div>

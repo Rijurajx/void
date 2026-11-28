@@ -18,6 +18,14 @@ ROLE_CAPABILITIES: dict[str, set[str]] = {
         "branch.create", "branch.update", "branch.review", "branch.merge",
         "ai.read", "ai.propose_changes", "ai.apply_changes"
     },
+    "co_owner": {
+        "workspace.read", "workspace.manage_members", "workspace.settings",
+        "project.read", "project.create", "project.update", "project.delete", "project.manage_members",
+        "competition.read", "competition.create", "competition.update", "competition.delete", "competition.manage_members",
+        "task.read", "task.create", "task.update", "task.delete", "task.complete",
+        "branch.create", "branch.update", "branch.review", "branch.merge",
+        "ai.read", "ai.propose_changes", "ai.apply_changes"
+    },
     "admin": {
         "workspace.read", "workspace.manage_members", "workspace.settings",
         "project.read", "project.create", "project.update", "project.delete",

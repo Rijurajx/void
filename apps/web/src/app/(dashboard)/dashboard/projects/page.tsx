@@ -118,7 +118,7 @@ export default function ProjectsPage() {
             {activeWorkspace?.name} · {projects.length} total
           </p>
         </div>
-        {["owner", "admin"].includes(activeWorkspace?.my_role || "") && (
+        {["owner", "co_owner", "admin"].includes(activeWorkspace?.my_role || "") && (
           <Button size="sm" onClick={() => setShowCreate((v) => !v)} className="gap-1.5">
             <Plus className="w-3.5 h-3.5" />
             <span>{showCreate ? "Cancel" : "New Project"}</span>
@@ -241,7 +241,7 @@ export default function ProjectsPage() {
         <div className="p-12 rounded-[12px] border border-dashed border-border-primary text-center">
           <FolderKanban className="w-6 h-6 text-text-muted mx-auto mb-3" />
           <p className="text-sm text-text-primary font-medium mb-1">No projects yet</p>
-          {["owner", "admin"].includes(activeWorkspace?.my_role || "") ? (
+          {["owner", "co_owner", "admin"].includes(activeWorkspace?.my_role || "") ? (
             <>
               <p className="text-xs text-text-muted mb-4">
                 Create your first project to organize tasks, milestones, and specifications.

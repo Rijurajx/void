@@ -89,7 +89,7 @@ function statusPillClass(st: string): string {
 
 export default function TasksPage() {
   const { user, activeWorkspace } = useWorkspace();
-  const isWsAdmin = ["owner", "admin"].includes(activeWorkspace?.my_role || "");
+  const isWsAdmin = ["owner", "co_owner", "admin"].includes(activeWorkspace?.my_role || "");
 
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [projects, setProjects] = useState<ProjectOption[]>([]);
@@ -152,7 +152,7 @@ export default function TasksPage() {
         map.set(user.id, `${user.display_name} (You)`);
       }
       for (const m of wsMembers) {
-        if (["owner", "admin"].includes(m.role) && !map.has(m.user_id)) {
+        if (["owner", "co_owner", "admin"].includes(m.role) && !map.has(m.user_id)) {
           map.set(m.user_id, `${m.display_name || m.email || "Admin"} (${m.role})`);
         }
       }

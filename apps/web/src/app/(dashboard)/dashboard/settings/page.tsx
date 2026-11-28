@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { KeyRound, Save, Settings, Shield, ShieldCheck } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { KeyRound, Save, Settings, Shield, ShieldCheck, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { WaveformLoader } from "@/components/ui/waveform-loader";
@@ -28,6 +29,7 @@ interface CapbacSnapshot {
 }
 
 export default function SettingsCapbacPage() {
+  const router = useRouter();
   const { activeWorkspace, refreshWorkspaces, loading: wsLoading } = useWorkspace();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -36,6 +38,10 @@ export default function SettingsCapbacPage() {
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deleteConfirmName, setDeleteConfirmName] = useState("");
+  const [deletingWorkspace, setDeletingWorkspace] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const [capbac, setCapbac] = useState<CapbacSnapshot | null>(null);
   const [loadingCapbac, setLoadingCapbac] = useState(true);
@@ -64,7 +70,31 @@ export default function SettingsCapbacPage() {
     loadData();
   }, [loadData]);
 
-  const canEditSettings = ["owner", "admin"].includes(activeWorkspace?.my_role || "");
+  const canEditSettings = ["owner", "co_owner", "admin"].includes(activeWorkspace?.my_role || "");
+  const isOwner = activeWorkspace?.my_role === "owner";
+
+  const handleDeleteWorkspace = async () => {
+    if (!activeWorkspace || !isOwner) return;
+    if (deleteConfirmName.trim() !== activeWorkspace.name) {
+      setDeleteError(`Type "${activeWorkspace.name}" exactly to confirm deletion.`);
+      return;
+    }
+    setDeletingWorkspace(true);
+    setDeleteError(null);
+    try {
+      const res = await ApiClient.request(`/workspaces/${activeWorkspace.id}`, {
+        method: "DELETE",
+      });
+      if (!res.success) {
+        setDeleteError(res.error?.message || "Failed to delete workspace.");
+        return;
+      }
+      await refreshWorkspaces();
+      router.push("/dashboard");
+    } finally {
+      setDeletingWorkspace(false);
+    }
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -320,6 +350,73 @@ export default function SettingsCapbacPage() {
                     </div>
                   </div>
                 ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Danger Zone — Strictly Owner Only */}
+      {isOwner && (
+        <div className="p-5 rounded-[12px] border border-semantic-danger/30 bg-surface-primary space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-medium text-text-primary flex items-center gap-2">
+                <Trash2 className="w-4 h-4 text-semantic-danger" />
+                <span>Delete Workspace</span>
+              </h2>
+              <p className="text-xs text-text-muted mt-0.5">
+                Permanently delete <span className="text-text-primary font-mono">{activeWorkspace.name}</span> and all its projects, hackathons, tasks, and member grants. Only the workspace owner can perform this action.
+              </p>
+            </div>
+            {!confirmDeleteOpen && (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  setConfirmDeleteOpen(true);
+                  setDeleteConfirmName("");
+                  setDeleteError(null);
+                }}
+                className="border-semantic-danger/40 text-semantic-danger hover:bg-semantic-danger/10 shrink-0"
+              >
+                Delete Workspace
+              </Button>
+            )}
+          </div>
+
+          {confirmDeleteOpen && (
+            <div className="pt-3 border-t border-border-subtle space-y-3">
+              {deleteError && (
+                <div className="p-2.5 rounded-[6px] bg-semantic-danger/10 border border-semantic-danger/30 text-xs text-semantic-danger">
+                  {deleteError}
+                </div>
+              )}
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                <Input
+                  value={deleteConfirmName}
+                  onChange={(e) => setDeleteConfirmName(e.target.value)}
+                  placeholder={`Type "${activeWorkspace.name}" to confirm`}
+                  className="flex-1"
+                />
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => setConfirmDeleteOpen(false)}
+                    disabled={deletingWorkspace}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="button"
+                    onClick={handleDeleteWorkspace}
+                    disabled={deletingWorkspace || deleteConfirmName.trim() !== activeWorkspace.name}
+                    className="bg-semantic-danger text-white hover:bg-semantic-danger/90 border-0"
+                  >
+                    {deletingWorkspace ? "Deleting..." : "Confirm Delete"}
+                  </Button>
+                </div>
               </div>
             </div>
           )}

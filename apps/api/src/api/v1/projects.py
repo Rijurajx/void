@@ -141,7 +141,7 @@ async def get_project(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
 
     ws_role = await authz_service.get_workspace_role(current_user.id, workspace_id)
-    if ws_role in ("owner", "admin"):
+    if ws_role in ("owner", "co_owner", "admin"):
         my_role = ws_role
     else:
         g_stmt = select(ResourceAccessGrant.role).where(

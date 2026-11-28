@@ -286,3 +286,32 @@ def test_void_agent_hmac_gate_token_binding():
         assert verify_void_agent_token(tok, u1) is False
     finally:
         settings.VOID_AGENT_PASSWORD = original_pw
+
+
+def test_co_owner_and_member_role_capabilities():
+    """Verify co_owner has full owner capabilities except workspace.delete, and member has no delete/revoke."""
+    from src.schemas.workspace import WorkspaceInviteRequest, WorkspaceMemberRoleUpdate
+    from src.schemas.auth import PrivateMemberProvisionRequest
+
+    owner_caps = ROLE_CAPABILITIES["owner"]
+    co_owner_caps = ROLE_CAPABILITIES["co_owner"]
+    member_caps = ROLE_CAPABILITIES["member"]
+
+    assert "workspace.delete" in owner_caps
+    assert "workspace.delete" not in co_owner_caps
+    assert co_owner_caps == owner_caps - {"workspace.delete"}
+
+    for cap in ("workspace.delete", "project.delete", "competition.delete", "workspace.manage_members"):
+        assert cap not in member_caps
+
+    # Invites/private provisioning accept co_owner and reject owner
+    assert WorkspaceInviteRequest(email="co@example.com", role="co_owner").role == "co_owner"
+    assert PrivateMemberProvisionRequest(display_name="Co Owner", role="co_owner").role == "co_owner"
+    with pytest.raises(ValidationError):
+        WorkspaceInviteRequest(email="o@example.com", role="owner")
+    with pytest.raises(ValidationError):
+        PrivateMemberProvisionRequest(display_name="Owner", role="owner")
+
+    # Role update schema accepts owner transfer payload
+    upd = WorkspaceMemberRoleUpdate(role="co_owner", new_owner_user_id=uuid.uuid4())
+    assert upd.role == "co_owner" and upd.new_owner_user_id is not None

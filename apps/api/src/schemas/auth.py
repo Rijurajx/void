@@ -1,6 +1,6 @@
 import uuid
 from pydantic import BaseModel, EmailStr, Field, model_validator
-from typing import Optional
+from typing import Literal, Optional
 
 
 class RegisterRequest(BaseModel):
@@ -57,7 +57,7 @@ class RefreshTokenRequest(BaseModel):
 
 class PrivateMemberProvisionRequest(BaseModel):
     display_name: str = Field(min_length=2, max_length=100)
-    role: str = "member"  # Base role in workspace
+    role: Literal["co_owner", "admin", "member", "guest"] = "member"  # Base role in workspace
     expires_in_days: int = Field(default=7, ge=1, le=30)
 
 

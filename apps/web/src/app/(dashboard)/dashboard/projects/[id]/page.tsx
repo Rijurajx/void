@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState, useCallback } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -85,8 +85,11 @@ interface WorkspaceMember {
 
 export default function ProjectDetailPage() {
   const params = useParams<{ id: string }>();
+  const router = useRouter();
   const projectId = params.id;
   const { activeWorkspace } = useWorkspace();
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deletingProject, setDeletingProject] = useState(false);
 
   const [project, setProject] = useState<ProjectDetail | null>(null);
   const [progress, setProgress] = useState<ProgressData | null>(null);
@@ -166,9 +169,26 @@ export default function ProjectDetailPage() {
   }, [loadAll]);
 
   const role = project?.my_role || "viewer";
-  const canEdit = ["owner", "admin", "maintainer", "editor", "contributor"].includes(role);
-  const canEditProjectMeta = ["owner", "admin", "maintainer", "editor"].includes(role);
-  const canManageMembers = ["owner", "admin", "maintainer"].includes(role);
+  const canEdit = ["owner", "co_owner", "admin", "maintainer", "editor", "contributor"].includes(role);
+  const canEditProjectMeta = ["owner", "co_owner", "admin", "maintainer", "editor"].includes(role);
+  const canManageMembers = ["owner", "co_owner", "admin", "maintainer"].includes(role);
+  const canDeleteProject = ["owner", "co_owner", "admin"].includes(role);
+
+  const handleDeleteProject = async () => {
+    if (!activeWorkspace || !project || !canDeleteProject) return;
+    setDeletingProject(true);
+    try {
+      const res = await ApiClient.request(
+        `/projects/${project.id}?workspace_id=${activeWorkspace.id}`,
+        { method: "DELETE" }
+      );
+      if (res.success) {
+        router.push("/dashboard/projects");
+      }
+    } finally {
+      setDeletingProject(false);
+    }
+  };
 
   const handleSaveProjectMeta = async () => {
     if (!activeWorkspace || !project) return;
@@ -288,7 +308,7 @@ export default function ProjectDetailPage() {
     );
   }
 
-  const eligibleMembers = wsMembers.filter((m) => m.role !== "owner" && m.role !== "admin");
+  const eligibleMembers = wsMembers.filter((m) => !["owner", "co_owner", "admin"].includes(m.role));
 
   return (
     <div className="space-y-6">
@@ -326,6 +346,38 @@ export default function ProjectDetailPage() {
               <span className="px-2 py-1 rounded border border-border-subtle bg-surface-secondary capitalize text-text-muted">
                 {project.status}
               </span>
+            )}
+            {canDeleteProject && (
+              confirmDelete ? (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(false)}
+                    disabled={deletingProject}
+                    className="h-8 px-2.5 rounded-[6px] border border-border-primary bg-surface-secondary text-text-secondary hover:text-text-primary"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDeleteProject}
+                    disabled={deletingProject}
+                    className="h-8 px-2.5 rounded-[6px] bg-semantic-danger text-white hover:bg-semantic-danger/90"
+                  >
+                    {deletingProject ? "Deleting..." : "Confirm"}
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(true)}
+                  title="Delete project"
+                  className="h-8 px-2.5 rounded-[6px] border border-border-primary bg-surface-secondary text-text-muted hover:text-semantic-danger hover:border-semantic-danger/40 inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete</span>
+                </button>
+              )
             )}
           </div>
         </div>

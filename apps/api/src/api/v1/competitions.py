@@ -138,7 +138,7 @@ async def get_competition(
 
     linked = await comp_service.get_linked_projects(comp.id)
     ws_role = await authz_service.get_workspace_role(current_user.id, workspace_id)
-    if ws_role in ("owner", "admin"):
+    if ws_role in ("owner", "co_owner", "admin"):
         my_role = ws_role
     else:
         g_stmt = select(ResourceAccessGrant.role).where(
@@ -421,3 +421,28 @@ async def create_submission_snapshot(
         submitted_by=current_user.id,
     )
     return ResponseEnvelope(data=SubmissionResponse.model_validate(submission))
+
+
+@router.delete("/{comp_id}", response_model=ResponseEnvelope[dict])
+async def delete_competition(
+    comp_id: uuid.UUID,
+    workspace_id: Annotated[uuid.UUID, Query(...)],
+    current_user: Annotated[User, Depends(get_current_user)],
+    authz_service: Annotated[AuthorizationService, Depends(get_authorization_service)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Soft-delete a competition/hackathon. Requires 'competition.delete'."""
+    await authz_service.assert_capability(
+        user=current_user,
+        workspace_id=workspace_id,
+        required_capability="competition.delete",
+        resource_type="competition",
+        resource_id=comp_id,
+    )
+    comp = await db.get(Competition, comp_id)
+    if not comp or comp.is_deleted or comp.workspace_id != workspace_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Competition not found")
+
+    comp.is_deleted = True
+    await db.flush()
+    return ResponseEnvelope(data={"deleted": True, "id": str(comp_id)})
