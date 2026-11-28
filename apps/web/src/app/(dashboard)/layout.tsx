@@ -20,6 +20,7 @@ import {
   LogOut,
   Check,
   UserCircle,
+  Bot,
 } from "lucide-react";
 import { WorkspaceProvider, useWorkspace } from "@/components/providers/workspace-provider";
 import { CommandSearchModal } from "@/components/search/command-search-modal";
@@ -44,6 +45,18 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.innerWidth < 768) {
+      setSidebarOpen(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.innerWidth < 768) {
+      setSidebarOpen(false);
+    }
+  }, [pathname]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -123,7 +136,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
             {sidebarOpen ? <PanelLeftClose className="w-4 h-4" /> : <PanelLeft className="w-4 h-4" />}
           </button>
 
-          <Link href="/dashboard" className="flex items-center gap-2 font-bold text-sm tracking-tight text-text-primary">
+          <Link href="/" className="flex items-center gap-2 font-bold text-sm tracking-tight text-text-primary hover:opacity-80 transition-opacity">
             <div className="w-4 h-4 rounded-[2px] bg-text-primary flex items-center justify-center">
               <div className="w-1.5 h-1.5 bg-canvas rounded-[0.5px]" />
             </div>
@@ -208,7 +221,15 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
         </button>
 
         {/* User / Notifications */}
-        <div className="flex items-center gap-3 relative">
+        <div className="flex items-center gap-2 sm:gap-3 relative">
+          <button
+            type="button"
+            onClick={() => setSearchOpen(true)}
+            className="sm:hidden p-1.5 text-text-muted hover:text-text-primary transition-colors"
+            aria-label="Search workspace"
+          >
+            <Search className="w-4 h-4" />
+          </button>
           <div className="relative">
             <button
               type="button"
@@ -293,11 +314,19 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
       </header>
 
       {/* Workspace Tri-Pane Body */}
-      <div className="flex flex-1 min-h-0 overflow-hidden">
+      <div className="flex flex-1 min-h-0 overflow-hidden relative">
+        {sidebarOpen && (
+          <div
+            className="fixed inset-0 top-12 z-30 bg-black/50 backdrop-blur-[2px] md:hidden"
+            onClick={() => setSidebarOpen(false)}
+          />
+        )}
         <aside
           aria-hidden={!sidebarOpen}
-          className={`border-r border-border-subtle bg-surface-primary flex-shrink-0 overflow-hidden transition-all duration-200 ease-out ${
-            sidebarOpen ? "w-60 opacity-100" : "w-0 opacity-0 border-r-0 pointer-events-none"
+          className={`fixed top-12 bottom-0 left-0 z-40 md:static border-r border-border-subtle bg-surface-primary flex-shrink-0 overflow-hidden transition-all duration-200 ease-out ${
+            sidebarOpen
+              ? "w-60 opacity-100 translate-x-0"
+              : "w-0 opacity-0 -translate-x-full md:translate-x-0 border-r-0 pointer-events-none"
           }`}
         >
           <div className="w-60 h-full p-3 flex flex-col justify-between overflow-y-auto text-xs">
@@ -319,6 +348,10 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                   <Link href="/dashboard/calendar" className={navItemClass("/dashboard/calendar")}>
                     <Calendar className="w-4 h-4 text-text-muted" />
                     <span>Calendar & Deadlines</span>
+                  </Link>
+                  <Link href="/dashboard/ai" className={navItemClass("/dashboard/ai")}>
+                    <Bot className="w-4 h-4 text-text-muted" />
+                    <span>Void AI</span>
                   </Link>
                   <Link href="/dashboard/profile" className={navItemClass("/dashboard/profile")}>
                     <UserCircle className="w-4 h-4 text-text-muted" />
@@ -369,7 +402,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
           </div>
         </aside>
 
-        <main className="flex-1 overflow-y-auto bg-surface-secondary/20 p-8">
+        <main className="flex-1 min-w-0 overflow-y-auto bg-surface-secondary/20 p-4 sm:p-6 md:p-8">
           <div className="max-w-5xl mx-auto">{children}</div>
         </main>
       </div>

@@ -485,7 +485,8 @@ export default function CompetitionsPage() {
           </Button>
         </div>
       ) : (
-        <div className="border border-border-primary rounded-[12px] bg-surface-primary overflow-hidden">
+        <div className="border border-border-primary rounded-[12px] bg-surface-primary overflow-x-auto">
+          <div className="min-w-[640px]">
           <div className="grid grid-cols-12 px-4 py-2.5 border-b border-border-subtle text-[11px] font-medium text-text-muted uppercase tracking-wider">
             <div className="col-span-5">Competition</div>
             <div className="col-span-2">Stage</div>
@@ -536,6 +537,7 @@ export default function CompetitionsPage() {
               </div>
             </Link>
           ))}
+          </div>
         </div>
       )}
     </div>

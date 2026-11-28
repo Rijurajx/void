@@ -404,7 +404,8 @@ export default function CalendarPage() {
 
       {/* Main Calendar View */}
       {viewMode === "month" ? (
-        <div className="rounded-[10px] border border-border-primary bg-surface-primary overflow-hidden">
+        <div className="rounded-[10px] border border-border-primary bg-surface-primary overflow-x-auto">
+          <div className="min-w-[640px]">
           <div className="grid grid-cols-7 border-b border-border-subtle bg-surface-secondary/50">
             {WEEKDAYS.map((day) => (
               <div
@@ -483,6 +484,7 @@ export default function CalendarPage() {
                 </div>
               );
             })}
+          </div>
           </div>
         </div>
       ) : (

@@ -273,7 +273,7 @@ async def _gemini_extract_facts(text: str, source_url: Optional[str]) -> Optiona
         f"Page Text:\n{text[:12000]}"
     )
 
-    endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key={settings.GEMINI_API_KEY}"
+    endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key={settings.GEMINI_API_KEY}"
     try:
         async with httpx.AsyncClient(timeout=15.0) as client:
             resp = await client.post(

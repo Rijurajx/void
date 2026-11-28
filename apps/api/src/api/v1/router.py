@@ -8,6 +8,7 @@ from src.api.v1.ingestion import router as ingestion_router
 from src.api.v1.calendar import router as calendar_router
 from src.api.v1.search import router as search_router
 from src.api.v1.sticky_notes import router as sticky_notes_router
+from src.api.v1.ai import router as ai_router
 
 api_v1_router = APIRouter()
 api_v1_router.include_router(auth_router)
@@ -19,3 +20,4 @@ api_v1_router.include_router(competitions_router)
 api_v1_router.include_router(calendar_router)
 api_v1_router.include_router(search_router)
 api_v1_router.include_router(sticky_notes_router)
+api_v1_router.include_router(ai_router)

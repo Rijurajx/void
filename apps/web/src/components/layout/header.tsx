@@ -1,7 +1,17 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { ApiClient } from "@/lib/api";
 
 export function Header() {
+  const [signedIn, setSignedIn] = useState(false);
+
+  useEffect(() => {
+    setSignedIn(ApiClient.hasSession());
+  }, []);
+
   return (
     <header className="sticky top-0 z-50 w-full h-14 border-b border-border-subtle bg-canvas/80 backdrop-blur-md">
       <div className="max-w-6xl mx-auto h-full px-6 flex items-center justify-between">
@@ -34,16 +44,26 @@ export function Header() {
 
         {/* Actions */}
         <div className="flex items-center gap-3">
-          <Link href="/login">
-            <Button variant="ghost" size="sm">
-              Sign in
-            </Button>
-          </Link>
-          <Link href="/register">
-            <Button variant="primary" size="sm">
-              Get started
-            </Button>
-          </Link>
+          {signedIn ? (
+            <Link href="/dashboard">
+              <Button variant="primary" size="sm">
+                Dashboard
+              </Button>
+            </Link>
+          ) : (
+            <>
+              <Link href="/login">
+                <Button variant="ghost" size="sm">
+                  Sign in
+                </Button>
+              </Link>
+              <Link href="/register">
+                <Button variant="primary" size="sm">
+                  Get started
+                </Button>
+              </Link>
+            </>
+          )}
         </div>
       </div>
     </header>
