@@ -107,14 +107,13 @@ async def view_shared_brief(
 
         total_tasks = (
             await db.execute(
-                select(func.count(Task.id)).where(Task.project_id == project.id, Task.is_deleted.is_(False))
+                select(func.count(Task.id)).where(Task.project_id == project.id, Task.status != "cancelled")
             )
         ).scalar_one()
         done_tasks = (
             await db.execute(
                 select(func.count(Task.id)).where(
                     Task.project_id == project.id,
-                    Task.is_deleted.is_(False),
                     Task.status == "done",
                 )
             )
