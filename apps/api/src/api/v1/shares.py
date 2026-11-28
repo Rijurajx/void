@@ -86,7 +86,7 @@ async def view_shared_brief(
     """Resolve a shared link token for a Project or Hackathon brief."""
     proj_stmt = select(Project).where(
         Project.is_deleted.is_(False),
-        Project.custom_field_values["share_config"]["token"].astext == token,
+        func.jsonb_extract_path_text(Project.custom_field_values, "share_config", "token") == token,
     )
     project = (await db.execute(proj_stmt)).scalar_one_or_none()
     if project:
@@ -151,7 +151,7 @@ async def view_shared_brief(
         .options(selectinload(Competition.tracks), selectinload(Competition.rounds))
         .where(
             Competition.is_deleted.is_(False),
-            Competition.custom_field_values["share_config"]["token"].astext == token,
+            func.jsonb_extract_path_text(Competition.custom_field_values, "share_config", "token") == token,
         )
     )
     comp = (await db.execute(comp_stmt)).scalar_one_or_none()
