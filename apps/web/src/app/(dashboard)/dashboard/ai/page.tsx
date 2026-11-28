@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { WaveformLoader } from "@/components/ui/waveform-loader";
 import { MarkdownViewer } from "@/components/ui/markdown-editor";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { ApiClient } from "@/lib/api";
@@ -587,8 +588,8 @@ export default function VoidAiPage() {
 
   if (wsLoading || !activeWorkspace || !activeChat) {
     return (
-      <div className="text-xs font-mono text-text-muted py-12">
-        Initializing Void...
+      <div className="py-16 flex justify-center">
+        <WaveformLoader label="Initializing Void..." />
       </div>
     );
   }
@@ -846,8 +847,8 @@ export default function VoidAiPage() {
           )}
           {sending && (
             <div className="flex justify-start">
-              <div className="px-4 py-2.5 rounded-[10px] border border-border-subtle bg-surface-secondary/40 text-xs font-mono text-text-muted">
-                Void is thinking...
+              <div className="px-4 py-2.5 rounded-[10px] border border-border-subtle bg-surface-secondary/40">
+                <WaveformLoader size="sm" label="Void is thinking..." />
               </div>
             </div>
           )}

@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DateTimePicker } from "@/components/ui/date-time-picker";
+import { WaveformLoader } from "@/components/ui/waveform-loader";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { ApiClient } from "@/lib/api";
 import { getDeadlineUrgency } from "@/lib/deadlines";
@@ -248,8 +249,8 @@ export default function CalendarPage() {
 
   if (wsLoading || !activeWorkspace) {
     return (
-      <div className="text-xs font-mono text-text-muted py-12">
-        Loading unified calendar...
+      <div className="py-16 flex justify-center">
+        <WaveformLoader label="Loading unified calendar..." />
       </div>
     );
   }

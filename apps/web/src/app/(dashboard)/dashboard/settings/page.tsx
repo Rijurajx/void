@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import { KeyRound, Save, Settings, Shield, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { WaveformLoader } from "@/components/ui/waveform-loader";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { ApiClient } from "@/lib/api";
 
@@ -94,8 +95,8 @@ export default function SettingsCapbacPage() {
 
   if (wsLoading || !activeWorkspace) {
     return (
-      <div className="text-xs font-mono text-text-muted py-12">
-        Loading workspace settings &amp; CapBAC...
+      <div className="py-16 flex justify-center">
+        <WaveformLoader label="Loading workspace settings & CapBAC..." />
       </div>
     );
   }

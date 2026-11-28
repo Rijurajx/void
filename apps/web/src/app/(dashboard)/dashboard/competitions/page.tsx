@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Trophy, Plus, ArrowUpRight, Clock, Link2, Sparkles, Check, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { WaveformLoader } from "@/components/ui/waveform-loader";
 import { DateTimePicker } from "@/components/ui/date-time-picker";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { ApiClient } from "@/lib/api";
@@ -472,7 +473,9 @@ export default function CompetitionsPage() {
       )}
 
       {loading ? (
-        <div className="text-xs font-mono text-text-muted py-8">Loading competitions...</div>
+        <div className="py-10 flex justify-center">
+          <WaveformLoader label="Loading competitions..." />
+        </div>
       ) : competitions.length === 0 ? (
         <div className="p-12 rounded-[12px] border border-dashed border-border-primary text-center">
           <Trophy className="w-6 h-6 text-text-muted mx-auto mb-3" />

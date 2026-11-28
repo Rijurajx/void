@@ -5,6 +5,7 @@ import Link from "next/link";
 import { FolderKanban, Plus, ArrowUpRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { WaveformLoader } from "@/components/ui/waveform-loader";
 import { MarkdownEditor } from "@/components/ui/markdown-editor";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { ApiClient } from "@/lib/api";
@@ -233,7 +234,9 @@ export default function ProjectsPage() {
       )}
 
       {loading ? (
-        <div className="text-xs font-mono text-text-muted py-8">Loading projects...</div>
+        <div className="py-10 flex justify-center">
+          <WaveformLoader label="Loading projects..." />
+        </div>
       ) : projects.length === 0 ? (
         <div className="p-12 rounded-[12px] border border-dashed border-border-primary text-center">
           <FolderKanban className="w-6 h-6 text-text-muted mx-auto mb-3" />

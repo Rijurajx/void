@@ -42,3 +42,19 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #38383B;
 }
+
+@keyframes void-waveform {
+  0%, 100% {
+    transform: scaleY(0.28);
+    opacity: 0.35;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+.animate-void-wave {
+  animation: void-waveform 1.05s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  transform-origin: center;
+}

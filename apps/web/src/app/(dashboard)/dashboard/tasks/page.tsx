@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { WaveformLoader } from "@/components/ui/waveform-loader";
 import { DateTimePicker } from "@/components/ui/date-time-picker";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { ApiClient } from "@/lib/api";
@@ -522,7 +523,9 @@ export default function TasksPage() {
 
       {/* Task Views */}
       {loading ? (
-        <div className="text-xs font-mono text-text-muted py-8">Loading tasks...</div>
+        <div className="py-10 flex justify-center">
+          <WaveformLoader label="Loading tasks..." />
+        </div>
       ) : tasks.length === 0 ? (
         <div className="p-10 rounded-[12px] border border-dashed border-border-primary text-center text-xs text-text-muted">
           No tasks found for the selected filter.

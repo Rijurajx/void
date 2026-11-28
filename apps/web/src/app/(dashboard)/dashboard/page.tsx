@@ -13,6 +13,7 @@ import {
   Trophy,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { WaveformLoader } from "@/components/ui/waveform-loader";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { ApiClient } from "@/lib/api";
 import { getDeadlineUrgency } from "@/lib/deadlines";
@@ -157,8 +158,8 @@ export default function DashboardPage() {
 
   if (wsLoading || !activeWorkspace) {
     return (
-      <div className="text-xs font-mono text-text-muted py-12">
-        Loading workspace command center...
+      <div className="py-16 flex justify-center">
+        <WaveformLoader label="Loading workspace command center..." />
       </div>
     );
   }

@@ -126,7 +126,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="h-screen overflow-hidden bg-canvas text-text-primary flex flex-col font-sans">
       {/* Top Application Bar */}
-      <header className="h-12 border-b border-border-subtle bg-surface-primary px-4 flex items-center justify-between z-20 flex-shrink-0">
+      <header className="relative h-12 border-b border-border-subtle bg-surface-primary px-4 flex items-center justify-between z-50 flex-shrink-0">
         <div className="flex items-center gap-3">
           <button
             onClick={() => setSidebarOpen(!sidebarOpen)}
