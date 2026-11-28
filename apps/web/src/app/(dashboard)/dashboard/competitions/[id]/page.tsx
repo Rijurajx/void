@@ -17,6 +17,8 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ConfirmDeleteModal } from "@/components/ui/confirm-delete-modal";
+import { WaveformLoader } from "@/components/ui/waveform-loader";
 import { DateTimePicker } from "@/components/ui/date-time-picker";
 import { StickyNotesBoard } from "@/components/sticky-notes/sticky-notes-board";
 import { getDeadlineUrgency } from "@/lib/deadlines";
@@ -110,6 +112,7 @@ export default function CompetitionDetailPage() {
   const { activeWorkspace } = useWorkspace();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deletingComp, setDeletingComp] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const [comp, setComp] = useState<CompetitionDetail | null>(null);
   const [allProjects, setAllProjects] = useState<WorkspaceProject[]>([]);
@@ -276,7 +279,11 @@ export default function CompetitionDetailPage() {
   };
 
   if (loading) {
-    return <div className="text-xs font-mono text-text-muted py-8">Loading competition...</div>;
+    return (
+      <div className="py-16 flex justify-center">
+        <WaveformLoader label="Loading hackathon..." />
+      </div>
+    );
   }
 
   if (!comp) {
@@ -301,14 +308,18 @@ export default function CompetitionDetailPage() {
   const handleDeleteComp = async () => {
     if (!activeWorkspace || !comp || !canDeleteComp) return;
     setDeletingComp(true);
+    setDeleteError(null);
     try {
       const res = await ApiClient.request(
         `/competitions/${comp.id}?workspace_id=${activeWorkspace.id}`,
         { method: "DELETE" }
       );
-      if (res.success) {
-        router.push("/dashboard/competitions");
+      if (!res.success) {
+        setDeleteError(res.error?.message || "Failed to delete hackathon.");
+        return;
       }
+      setConfirmDelete(false);
+      router.push("/dashboard/competitions");
     } finally {
       setDeletingComp(false);
     }
@@ -379,36 +390,30 @@ export default function CompetitionDetailPage() {
           </div>
 
           {canDeleteComp && (
-            confirmDelete ? (
-              <div className="flex items-center gap-1.5 font-mono text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => setConfirmDelete(false)}
-                  disabled={deletingComp}
-                  className="h-8 px-2.5 rounded-[6px] border border-border-primary bg-surface-secondary text-text-secondary hover:text-text-primary"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDeleteComp}
-                  disabled={deletingComp}
-                  className="h-8 px-2.5 rounded-[6px] bg-semantic-danger text-white hover:bg-semantic-danger/90"
-                >
-                  {deletingComp ? "Deleting..." : "Confirm"}
-                </button>
-              </div>
-            ) : (
+            <>
               <button
                 type="button"
-                onClick={() => setConfirmDelete(true)}
+                onClick={() => {
+                  setDeleteError(null);
+                  setConfirmDelete(true);
+                }}
                 title="Delete hackathon"
                 className="h-8 px-2.5 rounded-[6px] border border-border-primary bg-surface-secondary text-text-muted hover:text-semantic-danger hover:border-semantic-danger/40 inline-flex items-center gap-1.5 font-mono text-[11px] transition-colors"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>Delete</span>
               </button>
-            )
+              <ConfirmDeleteModal
+                open={confirmDelete}
+                entityType="hackathon"
+                targetName={comp.name}
+                description={`This will permanently delete the hackathon "${comp.name}" along with its tracks, rounds, and submission snapshots.`}
+                loading={deletingComp}
+                error={deleteError}
+                onClose={() => setConfirmDelete(false)}
+                onConfirm={handleDeleteComp}
+              />
+            </>
           )}
         </div>
       </div>

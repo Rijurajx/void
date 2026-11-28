@@ -19,13 +19,26 @@ import {
   Trash2,
   Users,
   Video,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ConfirmDeleteModal } from "@/components/ui/confirm-delete-modal";
+import { WaveformLoader } from "@/components/ui/waveform-loader";
 import { MarkdownEditor, MarkdownViewer } from "@/components/ui/markdown-editor";
 import { StickyNotesBoard } from "@/components/sticky-notes/sticky-notes-board";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { ApiClient } from "@/lib/api";
+
+interface NamedLink {
+  label: string;
+  url: string;
+}
+
+interface TechStackCategory {
+  name: string;
+  tags: string[];
+}
 
 interface ProjectDetail {
   id: string;
@@ -46,7 +59,50 @@ interface ProjectDetail {
   status: string;
   priority: string;
   progress_strategy: string;
+  custom_field_values?: Record<string, unknown>;
   my_role?: string;
+}
+
+function getLinkList(
+  cfv: Record<string, unknown> | undefined,
+  key: string,
+  fallbackUrl?: string,
+  defaultLabel = "Primary"
+): NamedLink[] {
+  const raw = cfv?.[key];
+  if (Array.isArray(raw)) {
+    return raw
+      .filter((item): item is { label?: unknown; url?: unknown } => Boolean(item && typeof item === "object"))
+      .map((item) => ({
+        label: typeof item.label === "string" ? item.label : "",
+        url: typeof item.url === "string" ? item.url : "",
+      }))
+      .filter((item) => item.url.trim().length > 0);
+  }
+  return fallbackUrl ? [{ label: defaultLabel, url: fallbackUrl }] : [];
+}
+
+function getTechCategories(
+  cfv: Record<string, unknown> | undefined,
+  fallbackStack?: string
+): TechStackCategory[] {
+  const raw = cfv?.tech_stack_categories;
+  if (Array.isArray(raw)) {
+    return raw
+      .filter((item): item is { name?: unknown; tags?: unknown } => Boolean(item && typeof item === "object"))
+      .map((item) => ({
+        name: typeof item.name === "string" ? item.name : "",
+        tags: Array.isArray(item.tags)
+          ? item.tags.filter((t): t is string => typeof t === "string" && t.trim().length > 0)
+          : [],
+      }))
+      .filter((cat) => cat.name.trim().length > 0);
+  }
+  if (fallbackStack && fallbackStack.trim()) {
+    const tags = fallbackStack.split(",").map((s) => s.trim()).filter(Boolean);
+    if (tags.length > 0) return [{ name: "Stack", tags }];
+  }
+  return [];
 }
 
 interface ProgressData {
@@ -90,6 +146,7 @@ export default function ProjectDetailPage() {
   const { activeWorkspace } = useWorkspace();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deletingProject, setDeletingProject] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const [project, setProject] = useState<ProjectDetail | null>(null);
   const [progress, setProgress] = useState<ProgressData | null>(null);
@@ -102,13 +159,15 @@ export default function ProjectDetailPage() {
   const [editDesc, setEditDesc] = useState("");
   const [editPurpose, setEditPurpose] = useState("");
   const [editReadme, setEditReadme] = useState("");
-  const [editGithubUrl, setEditGithubUrl] = useState("");
-  const [editDeploymentUrl, setEditDeploymentUrl] = useState("");
   const [editDemoVideoUrl, setEditDemoVideoUrl] = useState("");
-  const [editDocsUrl, setEditDocsUrl] = useState("");
   const [editPitchDeckUrl, setEditPitchDeckUrl] = useState("");
   const [editFigmaUrl, setEditFigmaUrl] = useState("");
-  const [editTechStack, setEditTechStack] = useState("");
+  const [editGithubLinks, setEditGithubLinks] = useState<NamedLink[]>([]);
+  const [editDeploymentLinks, setEditDeploymentLinks] = useState<NamedLink[]>([]);
+  const [editDocsLinks, setEditDocsLinks] = useState<NamedLink[]>([]);
+  const [editTechCategories, setEditTechCategories] = useState<TechStackCategory[]>([]);
+  const [newCategoryName, setNewCategoryName] = useState("");
+  const [tagDrafts, setTagDrafts] = useState<Record<number, string>>({});
   const [editStartDate, setEditStartDate] = useState("");
   const [editTargetDate, setEditTargetDate] = useState("");
   const [editPriority, setEditPriority] = useState("medium");
@@ -143,13 +202,14 @@ export default function ProjectDetailPage() {
         setEditDesc(p.short_description || "");
         setEditPurpose(p.purpose || "");
         setEditReadme(p.readme_markdown || "");
-        setEditGithubUrl(p.github_url || "");
-        setEditDeploymentUrl(p.deployment_url || "");
         setEditDemoVideoUrl(p.demo_video_url || "");
-        setEditDocsUrl(p.docs_url || "");
         setEditPitchDeckUrl(p.pitch_deck_url || "");
         setEditFigmaUrl(p.figma_url || "");
-        setEditTechStack(p.tech_stack || "");
+        setEditGithubLinks(getLinkList(p.custom_field_values, "github_links", p.github_url, "Main Repo"));
+        setEditDeploymentLinks(getLinkList(p.custom_field_values, "deployment_links", p.deployment_url, "Production"));
+        setEditDocsLinks(getLinkList(p.custom_field_values, "docs_links", p.docs_url, "Docs"));
+        setEditTechCategories(getTechCategories(p.custom_field_values, p.tech_stack));
+        setTagDrafts({});
         setEditStartDate(p.start_date || "");
         setEditTargetDate(p.target_date || "");
         setEditPriority(p.priority || "medium");
@@ -177,14 +237,18 @@ export default function ProjectDetailPage() {
   const handleDeleteProject = async () => {
     if (!activeWorkspace || !project || !canDeleteProject) return;
     setDeletingProject(true);
+    setDeleteError(null);
     try {
       const res = await ApiClient.request(
         `/projects/${project.id}?workspace_id=${activeWorkspace.id}`,
         { method: "DELETE" }
       );
-      if (res.success) {
-        router.push("/dashboard/projects");
+      if (!res.success) {
+        setDeleteError(res.error?.message || "Failed to delete project.");
+        return;
       }
+      setConfirmDelete(false);
+      router.push("/dashboard/projects");
     } finally {
       setDeletingProject(false);
     }
@@ -194,23 +258,48 @@ export default function ProjectDetailPage() {
     if (!activeWorkspace || !project) return;
     setSavingProject(true);
     try {
+      const cleanGithubLinks = editGithubLinks
+        .map((l) => ({ label: l.label.trim(), url: l.url.trim() }))
+        .filter((l) => l.url.length > 0);
+      const cleanDeploymentLinks = editDeploymentLinks
+        .map((l) => ({ label: l.label.trim(), url: l.url.trim() }))
+        .filter((l) => l.url.length > 0);
+      const cleanDocsLinks = editDocsLinks
+        .map((l) => ({ label: l.label.trim(), url: l.url.trim() }))
+        .filter((l) => l.url.length > 0);
+      const cleanTechCategories = editTechCategories
+        .map((c) => ({
+          name: c.name.trim(),
+          tags: c.tags.map((t) => t.trim()).filter(Boolean),
+        }))
+        .filter((c) => c.name.length > 0);
+
+      const flattenedStack = cleanTechCategories.flatMap((c) => c.tags).join(", ");
+
       await ApiClient.request(`/projects/${project.id}?workspace_id=${activeWorkspace.id}`, {
         method: "PATCH",
         body: JSON.stringify({
           short_description: editDesc || null,
           purpose: editPurpose || null,
           readme_markdown: editReadme || null,
-          github_url: editGithubUrl || null,
-          deployment_url: editDeploymentUrl || null,
+          github_url: cleanGithubLinks[0]?.url || null,
+          deployment_url: cleanDeploymentLinks[0]?.url || null,
           demo_video_url: editDemoVideoUrl || null,
-          docs_url: editDocsUrl || null,
+          docs_url: cleanDocsLinks[0]?.url || null,
           pitch_deck_url: editPitchDeckUrl || null,
           figma_url: editFigmaUrl || null,
-          tech_stack: editTechStack || null,
+          tech_stack: flattenedStack || null,
           start_date: editStartDate || null,
           target_date: editTargetDate || null,
           priority: editPriority,
           status: editStatus,
+          custom_field_values: {
+            ...(project.custom_field_values || {}),
+            github_links: cleanGithubLinks,
+            deployment_links: cleanDeploymentLinks,
+            docs_links: cleanDocsLinks,
+            tech_stack_categories: cleanTechCategories,
+          },
         }),
       });
       await loadAll();
@@ -294,7 +383,11 @@ export default function ProjectDetailPage() {
   };
 
   if (loading) {
-    return <div className="text-xs font-mono text-text-muted py-8">Loading project...</div>;
+    return (
+      <div className="py-16 flex justify-center">
+        <WaveformLoader label="Loading project..." />
+      </div>
+    );
   }
 
   if (!project) {
@@ -348,36 +441,30 @@ export default function ProjectDetailPage() {
               </span>
             )}
             {canDeleteProject && (
-              confirmDelete ? (
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDelete(false)}
-                    disabled={deletingProject}
-                    className="h-8 px-2.5 rounded-[6px] border border-border-primary bg-surface-secondary text-text-secondary hover:text-text-primary"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleDeleteProject}
-                    disabled={deletingProject}
-                    className="h-8 px-2.5 rounded-[6px] bg-semantic-danger text-white hover:bg-semantic-danger/90"
-                  >
-                    {deletingProject ? "Deleting..." : "Confirm"}
-                  </button>
-                </div>
-              ) : (
+              <>
                 <button
                   type="button"
-                  onClick={() => setConfirmDelete(true)}
+                  onClick={() => {
+                    setDeleteError(null);
+                    setConfirmDelete(true);
+                  }}
                   title="Delete project"
                   className="h-8 px-2.5 rounded-[6px] border border-border-primary bg-surface-secondary text-text-muted hover:text-semantic-danger hover:border-semantic-danger/40 inline-flex items-center gap-1.5 transition-colors"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   <span>Delete</span>
                 </button>
-              )
+                <ConfirmDeleteModal
+                  open={confirmDelete}
+                  entityType="project"
+                  targetName={project.name}
+                  description={`This will permanently delete the project "${project.name}" and its tasks, branches, and member grants.`}
+                  loading={deletingProject}
+                  error={deleteError}
+                  onClose={() => setConfirmDelete(false)}
+                  onConfirm={handleDeleteProject}
+                />
+              </>
             )}
           </div>
         </div>
@@ -411,27 +498,97 @@ export default function ProjectDetailPage() {
             </div>
 
             {/* Links & Stack */}
-            <div className="pt-3 border-t border-border-subtle space-y-3">
+            <div className="pt-3 border-t border-border-subtle space-y-4">
               <div className="text-[11px] font-mono uppercase tracking-wider text-text-muted">
-                Links, Media &amp; Stack
+                Links, Media &amp; Categorized Tech Stack
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                <div>
-                  <label className="text-[11px] text-text-muted block mb-1">GitHub Repo URL</label>
-                  <Input
-                    value={editGithubUrl}
-                    onChange={(e) => setEditGithubUrl(e.target.value)}
-                    placeholder="https://github.com/org/repo"
-                  />
-                </div>
-                <div>
-                  <label className="text-[11px] text-text-muted block mb-1">Live Deployment URL</label>
-                  <Input
-                    value={editDeploymentUrl}
-                    onChange={(e) => setEditDeploymentUrl(e.target.value)}
-                    placeholder="https://app.example.com"
-                  />
-                </div>
+
+              {/* Multi-Link Groups: GitHub, Deployment, Docs */}
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+                {[
+                  {
+                    title: "GitHub Repositories",
+                    placeholderLabel: "Label (e.g. Frontend)",
+                    placeholderUrl: "https://github.com/org/repo",
+                    items: editGithubLinks,
+                    setItems: setEditGithubLinks,
+                  },
+                  {
+                    title: "Live Deployments",
+                    placeholderLabel: "Label (e.g. Production)",
+                    placeholderUrl: "https://app.example.com",
+                    items: editDeploymentLinks,
+                    setItems: setEditDeploymentLinks,
+                  },
+                  {
+                    title: "Documentation Links",
+                    placeholderLabel: "Label (e.g. API Docs)",
+                    placeholderUrl: "https://docs.example.com",
+                    items: editDocsLinks,
+                    setItems: setEditDocsLinks,
+                  },
+                ].map((group) => (
+                  <div
+                    key={group.title}
+                    className="p-3 rounded-[8px] border border-border-subtle bg-surface-secondary/20 space-y-2"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-medium text-text-secondary">
+                        {group.title}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => group.setItems([...group.items, { label: "", url: "" }])}
+                        className="inline-flex items-center gap-1 text-[11px] font-mono text-text-muted hover:text-text-primary transition-colors"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>Add</span>
+                      </button>
+                    </div>
+                    {group.items.length === 0 ? (
+                      <p className="text-[11px] text-text-muted py-1">No links added yet.</p>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {group.items.map((item, idx) => (
+                          <div key={idx} className="flex items-center gap-1.5">
+                            <Input
+                              value={item.label}
+                              onChange={(e) => {
+                                const next = [...group.items];
+                                next[idx] = { ...next[idx], label: e.target.value };
+                                group.setItems(next);
+                              }}
+                              placeholder={group.placeholderLabel}
+                              className="w-28 shrink-0"
+                            />
+                            <Input
+                              value={item.url}
+                              onChange={(e) => {
+                                const next = [...group.items];
+                                next[idx] = { ...next[idx], url: e.target.value };
+                                group.setItems(next);
+                              }}
+                              placeholder={group.placeholderUrl}
+                              className="flex-1 min-w-0"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => group.setItems(group.items.filter((_, i) => i !== idx))}
+                              title="Remove link"
+                              className="p-1.5 rounded-[6px] text-text-muted hover:text-semantic-danger transition-colors shrink-0"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              {/* Single Media / Design Links & Dates */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
                 <div>
                   <label className="text-[11px] text-text-muted block mb-1">Demo Video URL</label>
                   <Input
@@ -441,15 +598,7 @@ export default function ProjectDetailPage() {
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] text-text-muted block mb-1">Documentation URL</label>
-                  <Input
-                    value={editDocsUrl}
-                    onChange={(e) => setEditDocsUrl(e.target.value)}
-                    placeholder="https://docs.example.com"
-                  />
-                </div>
-                <div>
-                  <label className="text-[11px] text-text-muted block mb-1">Pitch Deck / Slides URL</label>
+                  <label className="text-[11px] text-text-muted block mb-1">Pitch Deck / Slides</label>
                   <Input
                     value={editPitchDeckUrl}
                     onChange={(e) => setEditPitchDeckUrl(e.target.value)}
@@ -457,22 +606,11 @@ export default function ProjectDetailPage() {
                   />
                 </div>
                 <div>
-                  <label className="text-[11px] text-text-muted block mb-1">Figma / Design URL</label>
+                  <label className="text-[11px] text-text-muted block mb-1">Figma / Design</label>
                   <Input
                     value={editFigmaUrl}
                     onChange={(e) => setEditFigmaUrl(e.target.value)}
                     placeholder="https://figma.com/file/..."
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                <div className="sm:col-span-2">
-                  <label className="text-[11px] text-text-muted block mb-1">Tech Stack</label>
-                  <Input
-                    value={editTechStack}
-                    onChange={(e) => setEditTechStack(e.target.value)}
-                    placeholder="Next.js 15, FastAPI, PostgreSQL, Tailwind CSS"
                   />
                 </div>
                 <div>
@@ -491,6 +629,163 @@ export default function ProjectDetailPage() {
                     onChange={(e) => setEditTargetDate(e.target.value)}
                   />
                 </div>
+              </div>
+
+              {/* Category-wise Tech Stack Builder */}
+              <div className="p-3.5 rounded-[8px] border border-border-subtle bg-surface-secondary/20 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[11px] font-medium text-text-secondary">
+                      Tech Stack Categories
+                    </div>
+                    <div className="text-[11px] text-text-muted">
+                      Create categories (e.g. Frontend, Backend, Database) and add tech tags under each.
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Input
+                      value={newCategoryName}
+                      onChange={(e) => setNewCategoryName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          const trimmed = newCategoryName.trim();
+                          if (!trimmed) return;
+                          setEditTechCategories([...editTechCategories, { name: trimmed, tags: [] }]);
+                          setNewCategoryName("");
+                        }
+                      }}
+                      placeholder="New category (e.g. Frontend)"
+                      className="w-48"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => {
+                        const trimmed = newCategoryName.trim();
+                        if (!trimmed) return;
+                        setEditTechCategories([...editTechCategories, { name: trimmed, tags: [] }]);
+                        setNewCategoryName("");
+                      }}
+                    >
+                      <Plus className="w-3.5 h-3.5 mr-1" />
+                      Category
+                    </Button>
+                  </div>
+                </div>
+
+                {editTechCategories.length === 0 ? (
+                  <p className="text-[11px] text-text-muted">
+                    No categories yet. Add a category above to organize your tech stack.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {editTechCategories.map((cat, catIdx) => {
+                      const addTagsFromDraft = () => {
+                        const raw = (tagDrafts[catIdx] || "").trim();
+                        if (!raw) return;
+                        const incoming = raw
+                          .split(",")
+                          .map((t) => t.trim())
+                          .filter(Boolean);
+                        if (incoming.length === 0) return;
+                        const existingLower = new Set(cat.tags.map((t) => t.toLowerCase()));
+                        const merged = [
+                          ...cat.tags,
+                          ...incoming.filter((t) => !existingLower.has(t.toLowerCase())),
+                        ];
+                        const next = [...editTechCategories];
+                        next[catIdx] = { ...cat, tags: merged };
+                        setEditTechCategories(next);
+                        setTagDrafts((prev) => ({ ...prev, [catIdx]: "" }));
+                      };
+
+                      return (
+                        <div
+                          key={catIdx}
+                          className="p-3 rounded-[8px] border border-border-primary bg-surface-primary space-y-2.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <Input
+                              value={cat.name}
+                              onChange={(e) => {
+                                const next = [...editTechCategories];
+                                next[catIdx] = { ...cat, name: e.target.value };
+                                setEditTechCategories(next);
+                              }}
+                              className="h-7 text-xs font-medium flex-1"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditTechCategories(
+                                  editTechCategories.filter((_, i) => i !== catIdx)
+                                )
+                              }
+                              title="Remove category"
+                              className="p-1 rounded text-text-muted hover:text-semantic-danger transition-colors"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+
+                          <div className="flex flex-wrap gap-1.5">
+                            {cat.tags.map((tag, tagIdx) => (
+                              <span
+                                key={tagIdx}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[5px] border border-border-primary bg-surface-secondary text-[11px] font-mono text-text-primary"
+                              >
+                                <span>{tag}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const next = [...editTechCategories];
+                                    next[catIdx] = {
+                                      ...cat,
+                                      tags: cat.tags.filter((_, i) => i !== tagIdx),
+                                    };
+                                    setEditTechCategories(next);
+                                  }}
+                                  className="text-text-muted hover:text-semantic-danger transition-colors"
+                                  aria-label={`Remove ${tag}`}
+                                >
+                                  <X className="w-2.5 h-2.5" />
+                                </button>
+                              </span>
+                            ))}
+                          </div>
+
+                          <div className="flex items-center gap-1.5">
+                            <Input
+                              value={tagDrafts[catIdx] || ""}
+                              onChange={(e) =>
+                                setTagDrafts((prev) => ({ ...prev, [catIdx]: e.target.value }))
+                              }
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  addTagsFromDraft();
+                                }
+                              }}
+                              placeholder="Add tag (e.g. Next.js, Tailwind CSS)"
+                              className="h-7 text-xs flex-1"
+                            />
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="secondary"
+                              onClick={addTagsFromDraft}
+                              className="h-7 px-2.5 text-[11px]"
+                            >
+                              Add
+                            </Button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -561,94 +856,127 @@ export default function ProjectDetailPage() {
           </div>
         )}
 
-        {/* Quick Links Bar (visible to all roles when any link is set) */}
-        {(project.github_url ||
-          project.deployment_url ||
-          project.demo_video_url ||
-          project.docs_url ||
-          project.pitch_deck_url ||
-          project.figma_url ||
-          project.tech_stack) && (
-          <div className="pt-3 border-t border-border-subtle flex flex-wrap items-center gap-2">
-            {project.github_url && (
-              <a
-                href={project.github_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border border-border-subtle bg-surface-secondary/50 hover:bg-surface-hover text-xs text-text-primary transition-colors"
-              >
-                <FolderGit2 className="w-3.5 h-3.5 text-text-muted" />
-                <span>GitHub</span>
-                <ExternalLink className="w-3 h-3 text-text-muted" />
-              </a>
-            )}
-            {project.deployment_url && (
-              <a
-                href={project.deployment_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border border-border-subtle bg-surface-secondary/50 hover:bg-surface-hover text-xs text-text-primary transition-colors"
-              >
-                <Globe className="w-3.5 h-3.5 text-text-muted" />
-                <span>Live Deployment</span>
-                <ExternalLink className="w-3 h-3 text-text-muted" />
-              </a>
-            )}
-            {project.demo_video_url && (
-              <a
-                href={project.demo_video_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border border-border-subtle bg-surface-secondary/50 hover:bg-surface-hover text-xs text-text-primary transition-colors"
-              >
-                <Video className="w-3.5 h-3.5 text-text-muted" />
-                <span>Demo Video</span>
-                <ExternalLink className="w-3 h-3 text-text-muted" />
-              </a>
-            )}
-            {project.docs_url && (
-              <a
-                href={project.docs_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border border-border-subtle bg-surface-secondary/50 hover:bg-surface-hover text-xs text-text-primary transition-colors"
-              >
-                <FileText className="w-3.5 h-3.5 text-text-muted" />
-                <span>Docs</span>
-                <ExternalLink className="w-3 h-3 text-text-muted" />
-              </a>
-            )}
-            {project.pitch_deck_url && (
-              <a
-                href={project.pitch_deck_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border border-border-subtle bg-surface-secondary/50 hover:bg-surface-hover text-xs text-text-primary transition-colors"
-              >
-                <Presentation className="w-3.5 h-3.5 text-text-muted" />
-                <span>Pitch Deck</span>
-                <ExternalLink className="w-3 h-3 text-text-muted" />
-              </a>
-            )}
-            {project.figma_url && (
-              <a
-                href={project.figma_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border border-border-subtle bg-surface-secondary/50 hover:bg-surface-hover text-xs text-text-primary transition-colors"
-              >
-                <Palette className="w-3.5 h-3.5 text-text-muted" />
-                <span>Figma</span>
-                <ExternalLink className="w-3 h-3 text-text-muted" />
-              </a>
-            )}
-            {project.tech_stack && (
-              <span className="ml-auto text-[11px] font-mono text-text-muted">
-                Stack: <span className="text-text-secondary">{project.tech_stack}</span>
-              </span>
-            )}
-          </div>
-        )}
+        {/* Quick Links & Categorized Tech Stack Bar (visible to all roles) */}
+        {(() => {
+          const githubLinks = getLinkList(project.custom_field_values, "github_links", project.github_url, "GitHub");
+          const deploymentLinks = getLinkList(project.custom_field_values, "deployment_links", project.deployment_url, "Live Deployment");
+          const docsLinks = getLinkList(project.custom_field_values, "docs_links", project.docs_url, "Docs");
+          const techCats = getTechCategories(project.custom_field_values, project.tech_stack);
+          const hasAny =
+            githubLinks.length > 0 ||
+            deploymentLinks.length > 0 ||
+            docsLinks.length > 0 ||
+            Boolean(project.demo_video_url) ||
+            Boolean(project.pitch_deck_url) ||
+            Boolean(project.figma_url) ||
+            techCats.length > 0;
+          if (!hasAny) return null;
+
+          return (
+            <div className="pt-3 border-t border-border-subtle space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                {githubLinks.map((item, idx) => (
+                  <a
+                    key={`gh-${idx}`}
+                    href={item.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border border-border-subtle bg-surface-secondary/50 hover:bg-surface-hover text-xs text-text-primary transition-colors"
+                  >
+                    <FolderGit2 className="w-3.5 h-3.5 text-text-muted" />
+                    <span>{item.label || "GitHub"}</span>
+                    <ExternalLink className="w-3 h-3 text-text-muted" />
+                  </a>
+                ))}
+                {deploymentLinks.map((item, idx) => (
+                  <a
+                    key={`dep-${idx}`}
+                    href={item.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border border-border-subtle bg-surface-secondary/50 hover:bg-surface-hover text-xs text-text-primary transition-colors"
+                  >
+                    <Globe className="w-3.5 h-3.5 text-text-muted" />
+                    <span>{item.label || "Live Deployment"}</span>
+                    <ExternalLink className="w-3 h-3 text-text-muted" />
+                  </a>
+                ))}
+                {docsLinks.map((item, idx) => (
+                  <a
+                    key={`doc-${idx}`}
+                    href={item.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border border-border-subtle bg-surface-secondary/50 hover:bg-surface-hover text-xs text-text-primary transition-colors"
+                  >
+                    <FileText className="w-3.5 h-3.5 text-text-muted" />
+                    <span>{item.label || "Docs"}</span>
+                    <ExternalLink className="w-3 h-3 text-text-muted" />
+                  </a>
+                ))}
+                {project.demo_video_url && (
+                  <a
+                    href={project.demo_video_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border border-border-subtle bg-surface-secondary/50 hover:bg-surface-hover text-xs text-text-primary transition-colors"
+                  >
+                    <Video className="w-3.5 h-3.5 text-text-muted" />
+                    <span>Demo Video</span>
+                    <ExternalLink className="w-3 h-3 text-text-muted" />
+                  </a>
+                )}
+                {project.pitch_deck_url && (
+                  <a
+                    href={project.pitch_deck_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border border-border-subtle bg-surface-secondary/50 hover:bg-surface-hover text-xs text-text-primary transition-colors"
+                  >
+                    <Presentation className="w-3.5 h-3.5 text-text-muted" />
+                    <span>Pitch Deck</span>
+                    <ExternalLink className="w-3 h-3 text-text-muted" />
+                  </a>
+                )}
+                {project.figma_url && (
+                  <a
+                    href={project.figma_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border border-border-subtle bg-surface-secondary/50 hover:bg-surface-hover text-xs text-text-primary transition-colors"
+                  >
+                    <Palette className="w-3.5 h-3.5 text-text-muted" />
+                    <span>Figma</span>
+                    <ExternalLink className="w-3 h-3 text-text-muted" />
+                  </a>
+                )}
+              </div>
+
+              {techCats.length > 0 && (
+                <div className="flex flex-wrap gap-3 pt-1">
+                  {techCats.map((cat, idx) => (
+                    <div
+                      key={idx}
+                      className="flex flex-wrap items-center gap-1.5 px-2.5 py-1.5 rounded-[8px] border border-border-subtle bg-surface-secondary/20"
+                    >
+                      <span className="text-[11px] font-mono text-text-muted uppercase tracking-wider mr-1">
+                        {cat.name}:
+                      </span>
+                      {cat.tags.map((tag, tIdx) => (
+                        <span
+                          key={tIdx}
+                          className="px-2 py-0.5 rounded-[5px] border border-border-primary bg-surface-primary text-[11px] font-mono text-text-primary"
+                        >
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })()}
 
         {/* Real-time Progress Bar */}
         {progress && (

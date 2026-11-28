@@ -2,11 +2,12 @@
 
 import React, { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
-import { FolderKanban, Plus, ArrowUpRight } from "lucide-react";
+import { FolderKanban, Plus, ArrowUpRight, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { WaveformLoader } from "@/components/ui/waveform-loader";
 import { MarkdownEditor } from "@/components/ui/markdown-editor";
+import { ConfirmDeleteModal } from "@/components/ui/confirm-delete-modal";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { ApiClient } from "@/lib/api";
 
@@ -45,6 +46,11 @@ export default function ProjectsPage() {
   const [priority, setPriority] = useState("medium");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ProjectItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const canDelete = ["owner", "co_owner", "admin"].includes(activeWorkspace?.my_role || "");
 
   const fetchProjects = useCallback(async () => {
     if (!activeWorkspace) return;
@@ -266,33 +272,89 @@ export default function ProjectsPage() {
             <div className="col-span-2 text-right">Open</div>
           </div>
           {projects.map((project) => (
-            <Link
+            <div
               key={project.id}
-              href={`/dashboard/projects/${project.id}`}
               className="grid grid-cols-12 px-4 py-3 border-b border-border-subtle last:border-b-0 hover:bg-surface-hover transition-colors items-center text-xs"
             >
-              <div className="col-span-6 pr-4 min-w-0">
-                <div className="font-medium text-text-primary truncate">{project.name}</div>
-                {project.short_description && (
-                  <div className="text-[11px] text-text-muted truncate mt-0.5">
-                    {project.short_description}
-                  </div>
+              <Link
+                href={`/dashboard/projects/${project.id}`}
+                className="col-span-10 grid grid-cols-10 items-center min-w-0"
+              >
+                <div className="col-span-6 pr-4 min-w-0">
+                  <div className="font-medium text-text-primary truncate">{project.name}</div>
+                  {project.short_description && (
+                    <div className="text-[11px] text-text-muted truncate mt-0.5">
+                      {project.short_description}
+                    </div>
+                  )}
+                </div>
+                <div className="col-span-2 font-mono text-[11px] capitalize text-text-secondary">
+                  {project.status}
+                </div>
+                <div className="col-span-2 font-mono text-[11px] capitalize text-text-secondary">
+                  {project.priority}
+                </div>
+              </Link>
+              <div className="col-span-2 flex items-center justify-end gap-1.5 text-text-muted">
+                {canDelete && (
+                  <button
+                    type="button"
+                    title={`Delete ${project.name}`}
+                    onClick={() => {
+                      setDeleteError(null);
+                      setDeleteTarget(project);
+                    }}
+                    className="p-1.5 rounded-[6px] text-text-muted hover:text-semantic-danger hover:bg-semantic-danger/10 transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
                 )}
+                <Link
+                  href={`/dashboard/projects/${project.id}`}
+                  aria-label={`Open ${project.name}`}
+                  className="p-1.5 rounded-[6px] text-text-muted hover:text-text-primary transition-colors"
+                >
+                  <ArrowUpRight className="w-4 h-4" />
+                </Link>
               </div>
-              <div className="col-span-2 font-mono text-[11px] capitalize text-text-secondary">
-                {project.status}
-              </div>
-              <div className="col-span-2 font-mono text-[11px] capitalize text-text-secondary">
-                {project.priority}
-              </div>
-              <div className="col-span-2 flex justify-end text-text-muted">
-                <ArrowUpRight className="w-4 h-4" />
-              </div>
-            </Link>
+            </div>
           ))}
           </div>
         </div>
       )}
+
+      <ConfirmDeleteModal
+        open={Boolean(deleteTarget)}
+        entityType="project"
+        targetName={deleteTarget?.name || ""}
+        description={
+          deleteTarget
+            ? `This will permanently delete the project "${deleteTarget.name}" and its tasks, branches, and member grants.`
+            : undefined
+        }
+        loading={deleting}
+        error={deleteError}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={async () => {
+          if (!activeWorkspace || !deleteTarget) return;
+          setDeleting(true);
+          setDeleteError(null);
+          try {
+            const res = await ApiClient.request(
+              `/projects/${deleteTarget.id}?workspace_id=${activeWorkspace.id}`,
+              { method: "DELETE" }
+            );
+            if (!res.success) {
+              setDeleteError(res.error?.message || "Failed to delete project.");
+              return;
+            }
+            setDeleteTarget(null);
+            await fetchProjects();
+          } finally {
+            setDeleting(false);
+          }
+        }}
+      />
     </div>
   );
 }

@@ -2,11 +2,12 @@
 
 import React, { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
-import { Trophy, Plus, ArrowUpRight, Clock, Link2, Sparkles, Check, X } from "lucide-react";
+import { Trophy, Plus, ArrowUpRight, Clock, Link2, Sparkles, Check, X, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { WaveformLoader } from "@/components/ui/waveform-loader";
 import { DateTimePicker } from "@/components/ui/date-time-picker";
+import { ConfirmDeleteModal } from "@/components/ui/confirm-delete-modal";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { ApiClient } from "@/lib/api";
 import { getDeadlineUrgency } from "@/lib/deadlines";
@@ -60,6 +61,10 @@ export default function CompetitionsPage() {
   const { activeWorkspace } = useWorkspace();
   const [competitions, setCompetitions] = useState<CompetitionItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [deleteTarget, setDeleteTarget] = useState<CompetitionItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const canDelete = ["owner", "co_owner", "admin"].includes(activeWorkspace?.my_role || "");
   const [showCreate, setShowCreate] = useState(false);
 
   const [name, setName] = useState("");
@@ -506,51 +511,107 @@ export default function CompetitionsPage() {
             <div className="col-span-1 text-right">Open</div>
           </div>
           {competitions.map((comp) => (
-            <Link
+            <div
               key={comp.id}
-              href={`/dashboard/competitions/${comp.id}`}
               className="grid grid-cols-12 px-4 py-3 border-b border-border-subtle last:border-b-0 hover:bg-surface-hover transition-colors items-center text-xs"
             >
-              <div className="col-span-5 pr-3 min-w-0">
-                <div className="font-medium text-text-primary truncate">{comp.name}</div>
-                {comp.organizer && (
-                  <div className="text-[11px] text-text-muted truncate mt-0.5">{comp.organizer}</div>
+              <Link
+                href={`/dashboard/competitions/${comp.id}`}
+                className="col-span-11 grid grid-cols-11 items-center min-w-0"
+              >
+                <div className="col-span-5 pr-3 min-w-0">
+                  <div className="font-medium text-text-primary truncate">{comp.name}</div>
+                  {comp.organizer && (
+                    <div className="text-[11px] text-text-muted truncate mt-0.5">{comp.organizer}</div>
+                  )}
+                </div>
+                <div className="col-span-2 font-mono text-[11px] capitalize text-text-secondary">
+                  {comp.status.replace("_", " ")}
+                </div>
+                <div className="col-span-2 font-mono text-[11px] capitalize text-text-muted">
+                  {comp.format}
+                </div>
+                <div className="col-span-2 font-mono text-[11px] text-text-secondary flex items-center gap-1.5 tabular-nums">
+                  {comp.submission_deadline ? (
+                    (() => {
+                      const urgency = getDeadlineUrgency(comp.submission_deadline);
+                      return (
+                        <span
+                          className={`text-[10px] leading-none font-mono px-2 py-[3px] rounded-full inline-flex items-center gap-1 ${urgency.pillClassName}`}
+                        >
+                          <Clock className="w-2.5 h-2.5" />
+                          <span>{urgency.label}</span>
+                        </span>
+                      );
+                    })()
+                  ) : (
+                    <span className="text-text-muted flex items-center gap-1">
+                      <Clock className="w-3 h-3" />
+                      <span>{formatDeadline(comp.submission_deadline)}</span>
+                    </span>
+                  )}
+                </div>
+              </Link>
+              <div className="col-span-1 flex items-center justify-end gap-1 text-text-muted">
+                {canDelete && (
+                  <button
+                    type="button"
+                    title={`Delete ${comp.name}`}
+                    onClick={() => {
+                      setDeleteError(null);
+                      setDeleteTarget(comp);
+                    }}
+                    className="p-1.5 rounded-[6px] text-text-muted hover:text-semantic-danger hover:bg-semantic-danger/10 transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
                 )}
+                <Link
+                  href={`/dashboard/competitions/${comp.id}`}
+                  aria-label={`Open ${comp.name}`}
+                  className="p-1.5 rounded-[6px] text-text-muted hover:text-text-primary transition-colors"
+                >
+                  <ArrowUpRight className="w-4 h-4" />
+                </Link>
               </div>
-              <div className="col-span-2 font-mono text-[11px] capitalize text-text-secondary">
-                {comp.status.replace("_", " ")}
-              </div>
-              <div className="col-span-2 font-mono text-[11px] capitalize text-text-muted">
-                {comp.format}
-              </div>
-              <div className="col-span-2 font-mono text-[11px] text-text-secondary flex items-center gap-1.5 tabular-nums">
-                {comp.submission_deadline ? (
-                  (() => {
-                    const urgency = getDeadlineUrgency(comp.submission_deadline);
-                    return (
-                      <span
-                        className={`text-[10px] leading-none font-mono px-2 py-[3px] rounded-full inline-flex items-center gap-1 ${urgency.pillClassName}`}
-                      >
-                        <Clock className="w-2.5 h-2.5" />
-                        <span>{urgency.label}</span>
-                      </span>
-                    );
-                  })()
-                ) : (
-                  <span className="text-text-muted flex items-center gap-1">
-                    <Clock className="w-3 h-3" />
-                    <span>{formatDeadline(comp.submission_deadline)}</span>
-                  </span>
-                )}
-              </div>
-              <div className="col-span-1 flex justify-end text-text-muted">
-                <ArrowUpRight className="w-4 h-4" />
-              </div>
-            </Link>
+            </div>
           ))}
           </div>
         </div>
       )}
+
+      <ConfirmDeleteModal
+        open={Boolean(deleteTarget)}
+        entityType="hackathon"
+        targetName={deleteTarget?.name || ""}
+        description={
+          deleteTarget
+            ? `This will permanently delete the hackathon "${deleteTarget.name}" along with its tracks, rounds, and submission snapshots.`
+            : undefined
+        }
+        loading={deleting}
+        error={deleteError}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={async () => {
+          if (!activeWorkspace || !deleteTarget) return;
+          setDeleting(true);
+          setDeleteError(null);
+          try {
+            const res = await ApiClient.request(
+              `/competitions/${deleteTarget.id}?workspace_id=${activeWorkspace.id}`,
+              { method: "DELETE" }
+            );
+            if (!res.success) {
+              setDeleteError(res.error?.message || "Failed to delete hackathon.");
+              return;
+            }
+            setDeleteTarget(null);
+            await fetchCompetitions();
+          } finally {
+            setDeleting(false);
+          }
+        }}
+      />
     </div>
   );
 }
