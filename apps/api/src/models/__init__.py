@@ -19,12 +19,14 @@ from src.models.scheduling import (
 )
 from src.models.ingestion import SourceRecord, ExtractedFact
 from src.models.sticky_note import StickyNote
+from src.models.ai_gate import AiGateAttempt
 
 __all__ = [
     "Base",
     "SourceRecord",
     "ExtractedFact",
     "StickyNote",
+    "AiGateAttempt",
     "User",
     "AuthIdentity",
     "PrivateMemberCredential",

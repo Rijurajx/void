@@ -351,7 +351,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                   </Link>
                   <Link href="/dashboard/ai" className={navItemClass("/dashboard/ai")}>
                     <Bot className="w-4 h-4 text-text-muted" />
-                    <span>Void AI</span>
+                    <span>Void Agent</span>
                   </Link>
                   <Link href="/dashboard/profile" className={navItemClass("/dashboard/profile")}>
                     <UserCircle className="w-4 h-4 text-text-muted" />

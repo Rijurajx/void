@@ -263,3 +263,26 @@ def test_ssrf_url_guard_and_html_extraction():
     assert fields["organizer"] == "Open Builders"
     assert "$50,000" in fields["prize_pool"]
     assert fields["submission_deadline"].startswith("2026-12-15")
+
+
+def test_void_agent_hmac_gate_token_binding():
+    """Verify Void Agent HMAC tokens bind strictly to user_id and VOID_AGENT_PASSWORD."""
+    from src.core.config import settings
+    from src.services.ai_gate_service import issue_void_agent_token, verify_void_agent_token
+
+    original_pw = settings.VOID_AGENT_PASSWORD
+    try:
+        settings.VOID_AGENT_PASSWORD = "super-secret-password"
+        u1 = str(uuid.uuid4())
+        u2 = str(uuid.uuid4())
+        tok = issue_void_agent_token(u1)
+
+        assert verify_void_agent_token(tok, u1) is True
+        assert verify_void_agent_token(tok, u2) is False
+        assert verify_void_agent_token("tampered.token.here", u1) is False
+
+        # Rotating password in .env invalidates all prior tokens immediately
+        settings.VOID_AGENT_PASSWORD = "rotated-password"
+        assert verify_void_agent_token(tok, u1) is False
+    finally:
+        settings.VOID_AGENT_PASSWORD = original_pw

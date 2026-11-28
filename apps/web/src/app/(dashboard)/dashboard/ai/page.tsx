@@ -3,17 +3,18 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
-  Bot,
+  CheckCircle2,
+  Lock,
   MessageSquare,
   PanelLeft,
   PanelLeftClose,
   Plus,
   Send,
-  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { MarkdownViewer } from "@/components/ui/markdown-editor";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { ApiClient } from "@/lib/api";
@@ -128,8 +129,29 @@ export default function VoidAiPage() {
   const [storageWarningOpen, setStorageWarningOpen] = useState(false);
   const [storageBytes, setStorageBytes] = useState(0);
 
+  // Server-enforced Void Agent password gate state
+  const [gateLoading, setGateLoading] = useState(true);
+  const [gateUnlocked, setGateUnlocked] = useState(false);
+  const [agentToken, setAgentToken] = useState<string>("");
+  const [gatePassword, setGatePassword] = useState("");
+  const [unlocking, setUnlocking] = useState(false);
+  const [failedAttempts, setFailedAttempts] = useState(0);
+  const [maxAttempts, setMaxAttempts] = useState(5);
+  const [cooldownSeconds, setCooldownSeconds] = useState(0);
+  const [gateModal, setGateModal] = useState<{
+    open: boolean;
+    success: boolean;
+    title: string;
+    message: string;
+  }>({ open: false, success: false, title: "", message: "" });
+
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const getStoredAgentToken = () => {
+    if (typeof window === "undefined") return "";
+    return sessionStorage.getItem("void_agent_token") || "";
+  };
 
   // Collapse chat sidebar automatically on mobile screens on first mount
   useEffect(() => {
@@ -138,12 +160,57 @@ export default function VoidAiPage() {
     }
   }, []);
 
-  // Load live Gemini models & CapBAC context options
+  // Live 1-second cooldown countdown when locked out
   useEffect(() => {
-    if (!activeWorkspace) return;
+    if (cooldownSeconds <= 0) return;
+    const timer = setInterval(() => {
+      setCooldownSeconds((s) => (s <= 1 ? 0 : s - 1));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [cooldownSeconds]);
+
+  const checkGateStatus = useCallback(async (overrideToken?: string) => {
+    const tok = overrideToken ?? getStoredAgentToken();
+    setGateLoading(true);
+    try {
+      const res = await ApiClient.request<{
+        unlocked: boolean;
+        failed_attempts: number;
+        max_attempts: number;
+        retry_after_seconds: number;
+      }>("/ai/gate/status", {
+        headers: tok ? { "X-Void-Agent-Token": tok } : {},
+      });
+      if (res.success && res.data) {
+        setGateUnlocked(res.data.unlocked);
+        setFailedAttempts(res.data.failed_attempts);
+        setMaxAttempts(res.data.max_attempts);
+        setCooldownSeconds(res.data.retry_after_seconds || 0);
+        if (res.data.unlocked && tok) {
+          setAgentToken(tok);
+        } else if (!res.data.unlocked && typeof window !== "undefined") {
+          sessionStorage.removeItem("void_agent_token");
+          setAgentToken("");
+        }
+      }
+    } finally {
+      setGateLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (user) checkGateStatus();
+  }, [user, checkGateStatus]);
+
+  // Load live Gemini models & CapBAC context options ONLY when unlocked
+  useEffect(() => {
+    if (!activeWorkspace || !gateUnlocked || !agentToken) return;
+    const headers = { "X-Void-Agent-Token": agentToken };
     Promise.all([
-      ApiClient.request<GeminiModelInfo[]>("/ai/models"),
-      ApiClient.request<ContextOptions>(`/ai/context-options?workspace_id=${activeWorkspace.id}`),
+      ApiClient.request<GeminiModelInfo[]>("/ai/models", { headers }),
+      ApiClient.request<ContextOptions>(`/ai/context-options?workspace_id=${activeWorkspace.id}`, {
+        headers,
+      }),
     ]).then(([mRes, cRes]) => {
       if (mRes.success && mRes.data && mRes.data.length > 0) {
         const liveModels = mRes.data;
@@ -157,7 +224,54 @@ export default function VoidAiPage() {
       }
       if (cRes.success && cRes.data) setContextOptions(cRes.data);
     });
-  }, [activeWorkspace]);
+  }, [activeWorkspace, gateUnlocked, agentToken]);
+
+  const handleUnlock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!gatePassword.trim() || unlocking || cooldownSeconds > 0) return;
+    setUnlocking(true);
+    try {
+      const res = await ApiClient.request<{ unlocked: boolean; agent_token: string }>(
+        "/ai/gate/unlock",
+        {
+          method: "POST",
+          body: JSON.stringify({ password: gatePassword }),
+        }
+      );
+      if (res.success && res.data?.unlocked && res.data.agent_token) {
+        if (typeof window !== "undefined") {
+          sessionStorage.setItem("void_agent_token", res.data.agent_token);
+        }
+        setAgentToken(res.data.agent_token);
+        setGateUnlocked(true);
+        setGatePassword("");
+        setFailedAttempts(0);
+        setCooldownSeconds(0);
+        setGateModal({
+          open: true,
+          success: true,
+          title: "Void Agent Unlocked",
+          message: "Password verified. You now have access to Void.",
+        });
+      } else {
+        setGatePassword("");
+        await checkGateStatus("");
+        setGateModal({
+          open: true,
+          success: false,
+          title:
+            res.error?.code === "HTTP_429"
+              ? "1-Hour Cooldown Active"
+              : "Incorrect Password",
+          message:
+            res.error?.message ||
+            "Invalid password. Contact the creator for the Void Agent password.",
+        });
+      }
+    } finally {
+      setUnlocking(false);
+    }
+  };
 
   // Load chats from localStorage
   useEffect(() => {
@@ -414,6 +528,7 @@ export default function VoidAiPage() {
         context_summary?: string | null;
       }>(`/ai/chat?workspace_id=${activeWorkspace.id}`, {
         method: "POST",
+        headers: agentToken ? { "X-Void-Agent-Token": agentToken } : {},
         body: JSON.stringify({
           model: updatedChat.model,
           mode: updatedChat.mode,
@@ -428,6 +543,13 @@ export default function VoidAiPage() {
               : null,
         }),
       });
+
+      if (!res.success && res.error?.code === "HTTP_403") {
+        if (typeof window !== "undefined") sessionStorage.removeItem("void_agent_token");
+        setAgentToken("");
+        setGateUnlocked(false);
+        return;
+      }
 
       const assistantMsg: ChatMessage = {
         id: `m_${Date.now()}_ai`,
@@ -466,7 +588,7 @@ export default function VoidAiPage() {
   if (wsLoading || !activeWorkspace || !activeChat) {
     return (
       <div className="text-xs font-mono text-text-muted py-12">
-        Initializing Void AI Companion...
+        Initializing Void...
       </div>
     );
   }
@@ -492,9 +614,11 @@ export default function VoidAiPage() {
       >
         <div className="w-60 h-full flex flex-col">
           <div className="p-3 border-b border-border-subtle flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs font-medium text-text-primary">
-              <Bot className="w-4 h-4 text-text-secondary" />
-              <span>Void AI</span>
+            <div className="flex items-center gap-2 text-xs font-semibold text-text-primary">
+              <div className="w-4 h-4 rounded-[2px] bg-text-primary flex items-center justify-center flex-shrink-0">
+                <div className="w-1.5 h-1.5 bg-canvas rounded-[0.5px]" />
+              </div>
+              <span>Void</span>
             </div>
             <Button size="sm" variant="secondary" onClick={handleNewChat} className="h-7 px-2 gap-1">
               <Plus className="w-3.5 h-3.5" />
@@ -678,9 +802,11 @@ export default function VoidAiPage() {
           {activeChat.messages.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center max-w-md mx-auto space-y-3 px-2">
               <div className="w-10 h-10 rounded-[10px] border border-border-primary bg-surface-secondary flex items-center justify-center">
-                <Sparkles className="w-5 h-5 text-text-primary" />
+                <div className="w-5 h-5 rounded-[3px] bg-text-primary flex items-center justify-center">
+                  <div className="w-2 h-2 bg-canvas rounded-[0.5px]" />
+                </div>
               </div>
-              <h2 className="text-base font-medium text-text-primary">Void AI Companion</h2>
+              <h2 className="text-base font-medium text-text-primary">Void</h2>
               <p className="text-xs text-text-muted leading-relaxed">
                 Ask anything in Free Chat or ground answers in your authorized{" "}
                 <span className="text-text-secondary">Projects</span>,{" "}
@@ -810,6 +936,118 @@ export default function VoidAiPage() {
             <div className="flex justify-end">
               <Button size="sm" variant="secondary" onClick={() => setStorageWarningOpen(false)}>
                 Done
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Blurred Password Lock Overlay over Main Pane (Server-Enforced) */}
+      {!gateUnlocked && (
+        <div className="absolute inset-0 z-40 bg-black/65 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="w-full max-w-sm rounded-[12px] border border-border-primary bg-surface-elevated p-6 shadow-elevation-modal space-y-4">
+            <div className="flex items-center gap-2.5">
+              <div className="w-5 h-5 rounded-[3px] bg-text-primary flex items-center justify-center flex-shrink-0">
+                <div className="w-2 h-2 bg-canvas rounded-[0.5px]" />
+              </div>
+              <div>
+                <h2 className="text-sm font-semibold text-text-primary">
+                  Void Agent Locked
+                </h2>
+                <p className="text-[11px] font-mono text-text-muted">
+                  Password required to access the Void Agent
+                </p>
+              </div>
+            </div>
+
+            {gateLoading ? (
+              <div className="text-xs font-mono text-text-muted py-4">
+                Verifying security gate...
+              </div>
+            ) : cooldownSeconds > 0 ? (
+              <div className="p-3.5 rounded-[8px] border border-semantic-danger/30 bg-semantic-danger/10 space-y-1.5">
+                <div className="flex items-center gap-2 text-xs font-medium text-semantic-danger">
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>Too many failed attempts (5/{maxAttempts})</span>
+                </div>
+                <p className="text-[11px] font-mono text-text-secondary">
+                  Cooldown active: {Math.floor(cooldownSeconds / 60)}m{" "}
+                  {String(cooldownSeconds % 60).padStart(2, "0")}s remaining.
+                </p>
+              </div>
+            ) : (
+              <form onSubmit={handleUnlock} className="space-y-3">
+                <div>
+                  <Input
+                    type="password"
+                    required
+                    autoFocus
+                    value={gatePassword}
+                    onChange={(e) => setGatePassword(e.target.value)}
+                    placeholder="Enter Void Agent password..."
+                  />
+                  <p className="text-[11px] text-text-muted mt-1.5">
+                    Contact the creator for password.{" "}
+                    <a
+                      href="mailto:rijurajdatta8@gmail.com"
+                      className="text-text-secondary underline hover:text-text-primary"
+                    >
+                      rijurajdatta8@gmail.com
+                    </a>
+                  </p>
+                </div>
+
+                {failedAttempts > 0 && (
+                  <div className="text-[11px] font-mono text-semantic-warning">
+                    Failed attempts: {failedAttempts} / {maxAttempts}
+                  </div>
+                )}
+
+                <Button type="submit" size="sm" className="w-full gap-1.5" disabled={unlocking}>
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>{unlocking ? "Verifying..." : "Unlock Void Agent"}</span>
+                </Button>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Password Result Feedback Modal (Right or Wrong) */}
+      {gateModal.open && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-md"
+          onClick={() => setGateModal((m) => ({ ...m, open: false }))}
+        >
+          <div
+            className="w-full max-w-sm rounded-[12px] border border-border-primary bg-surface-elevated p-5 space-y-4 shadow-elevation-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 text-sm font-medium text-text-primary">
+                {gateModal.success ? (
+                  <CheckCircle2 className="w-4 h-4 text-semantic-success" />
+                ) : (
+                  <Lock className="w-4 h-4 text-semantic-danger" />
+                )}
+                <span>{gateModal.title}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setGateModal((m) => ({ ...m, open: false }))}
+                className="text-text-muted hover:text-text-primary"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-text-secondary leading-relaxed">{gateModal.message}</p>
+            <div className="flex justify-end">
+              <Button
+                size="sm"
+                variant={gateModal.success ? "primary" : "secondary"}
+                onClick={() => setGateModal((m) => ({ ...m, open: false }))}
+              >
+                {gateModal.success ? "Continue" : "Close"}
               </Button>
             </div>
           </div>

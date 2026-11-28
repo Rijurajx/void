@@ -1,200 +1,361 @@
 import Link from "next/link";
 import { Header } from "@/components/layout/header";
+import { Footer } from "@/components/layout/footer";
 import { HeroDemo } from "@/components/layout/hero-demo";
-import { Button } from "@/components/ui/button";
-import {
-  FolderGit2,
-  Trophy,
-  GitPullRequest,
-  Sparkles,
-  ShieldCheck,
-  Calendar,
-  Layers,
-  ArrowRight,
-  Check,
-} from "lucide-react";
+import { ArrowRight } from "lucide-react";
+
+const CHANGELOG_ITEMS = [
+  {
+    date: "PHASE 04",
+    title: "SSRF-guarded URL ingestion",
+    summary:
+      "Extract hackathon deadlines, tracks, and rounds from any public URL or pasted announcement into staged diff proposals.",
+    active: true,
+  },
+  {
+    date: "PHASE 03",
+    title: "Unified calendar & urgency pills",
+    summary:
+      "Project tasks, round deadlines, and custom milestones with conflict detection and PostgreSQL-backed reminders.",
+    active: false,
+  },
+  {
+    date: "PHASE 02",
+    title: "Frozen SHA-256 submissions",
+    summary:
+      "Capture immutable competition snapshots and inherit project permissions automatically via CapBAC DAGs.",
+    active: false,
+  },
+  {
+    date: "PHASE 01",
+    title: "Zero-trust workspace isolation",
+    summary:
+      "Scoped private member identities, strict viewer/editor/maintainer grants, and multi-tab session isolation.",
+    active: false,
+  },
+];
 
 export default function HomePage() {
   return (
-    <div className="min-h-screen bg-canvas text-text-primary flex flex-col">
+    <div className="min-h-screen bg-[#080809] text-white flex flex-col selection:bg-white selection:text-[#080809]">
       <Header />
 
       <main className="flex-1">
-        {/* Section 1: Hero */}
-        <section className="pt-20 pb-16 px-6 max-w-6xl mx-auto text-center">
-          {/* Announcement Capsule */}
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-border-primary bg-surface-primary text-xs text-text-secondary mb-6 shadow-specular-top">
-            <span className="w-1.5 h-1.5 rounded-full bg-semantic-accent" />
-            <span>VOID 1.0 · Personal Project & Collaboration Operating System</span>
-            <ArrowRight className="w-3 h-3 text-text-muted" />
+        {/* Section 1: Linear-style Left-Aligned Hero + Interactive Dashboard Replica */}
+        <section className="pt-16 sm:pt-24 pb-20 px-4 sm:px-6 max-w-6xl mx-auto">
+          <div className="max-w-3xl">
+            <h1 className="text-4xl sm:text-5xl md:text-[56px] font-medium tracking-[-0.03em] leading-[1.06] text-white mb-5">
+              The personal operating system for builders and teams
+            </h1>
           </div>
 
-          {/* Headline */}
-          <h1 className="text-4xl sm:text-6xl font-medium tracking-tightest leading-[1.08] text-text-primary max-w-3xl mx-auto mb-6">
-            Everything you build. In one place.
-          </h1>
-
-          {/* Subtitle */}
-          <p className="text-base sm:text-lg text-text-secondary max-w-2xl mx-auto mb-8 font-normal leading-relaxed">
-            A unified workspace for personal software, startup research, hackathon competitions,
-            operational tasks, and the people you build with.
-          </p>
-
-          {/* Action CTAs */}
-          <div className="flex items-center justify-center gap-3 mb-16">
-            <Link href="/register">
-              <Button size="lg" className="gap-2">
-                <span>Open your workspace</span>
-                <span className="font-mono text-xs opacity-60">↵</span>
-              </Button>
-            </Link>
-            <Link href="#features">
-              <Button variant="secondary" size="lg">
-                Explore capabilities
-              </Button>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-12 sm:mb-14">
+            <p className="text-sm sm:text-base text-[#8a8f98] max-w-xl leading-relaxed">
+              Purpose-built for projects, hackathons, deadlines, and selective collaboration.
+              Engineered for zero cognitive fragmentation.
+            </p>
+            <Link
+              href="/register"
+              className="inline-flex items-center gap-2 text-xs sm:text-[13px] font-medium text-white hover:text-zinc-300 transition-colors flex-shrink-0"
+            >
+              <span className="text-[#8a8f98]">New</span>
+              <span>Void Agent</span>
+              <ArrowRight className="w-3.5 h-3.5 text-[#8a8f98]" />
             </Link>
           </div>
 
-          {/* Hero Live Product Demonstration Widget */}
+          {/* Interactive Replica of Our Actual VOID Dashboard */}
           <HeroDemo />
         </section>
 
-        {/* Section 2: A Single Source of Truth */}
-        <section id="features" className="py-24 border-t border-border-subtle bg-surface-primary/50">
-          <div className="max-w-6xl mx-auto px-6">
-            <div className="max-w-2xl mb-16">
-              <div className="text-xs font-mono uppercase tracking-wider text-text-muted mb-2">
-                Zero Cognitive Fragmentation
-              </div>
-              <h2 className="text-3xl font-medium tracking-tighter text-text-primary mb-4">
-                Engineered for high-output builders.
-              </h2>
-              <p className="text-text-secondary text-[15px] leading-relaxed">
-                Eliminate the friction of switching between task boards, spreadsheet trackers, wikis, and messaging apps.
-                VOID provides an authoritative single source of truth across your entire engineering journey.
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              <div className="p-6 rounded-[12px] border border-border-primary bg-surface-primary shadow-specular-top">
-                <FolderGit2 className="w-5 h-5 text-text-primary mb-4" />
-                <h3 className="text-base font-medium text-text-primary mb-2">First-Class Projects</h3>
-                <p className="text-xs text-text-secondary leading-relaxed">
-                  Independent project entities with asset repositories, mathematical progress strategies, and tabbed workspaces.
-                </p>
-              </div>
-
-              <div className="p-6 rounded-[12px] border border-border-primary bg-surface-primary shadow-specular-top">
-                <Trophy className="w-5 h-5 text-text-primary mb-4" />
-                <h3 className="text-base font-medium text-text-primary mb-2">Hackathons & Competitions</h3>
-                <p className="text-xs text-text-secondary leading-relaxed">
-                  Multi-phase competition rounds, tracks, problem statements, and immutable frozen submission snapshots.
-                </p>
-              </div>
-
-              <div className="p-6 rounded-[12px] border border-border-primary bg-surface-primary shadow-specular-top">
-                <GitPullRequest className="w-5 h-5 text-text-primary mb-4" />
-                <h3 className="text-base font-medium text-text-primary mb-2">Git-Inspired Branching</h3>
-                <p className="text-xs text-text-secondary leading-relaxed">
-                  Iterate on architecture specs, pitch decks, and schemas on private branches. Review with 3-way visual diffs.
-                </p>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Section 5: AI Ingestion */}
-        <section className="py-24 border-t border-border-subtle bg-canvas">
-          <div className="max-w-6xl mx-auto px-6 grid grid-cols-1 md:grid-cols-2 gap-12 items-center">
-            <div>
-              <div className="text-xs font-mono uppercase tracking-wider text-text-muted mb-2">
-                Operational Intelligence
-              </div>
-              <h2 className="text-3xl font-medium tracking-tighter text-text-primary mb-4">
-                Research becomes structure.
-              </h2>
-              <p className="text-text-secondary text-[15px] leading-relaxed mb-6">
-                Paste any competition URL. The SSRF-hardened AI engine extracts judging rubrics, tracks, deadlines, and rules,
-                stages them as an editable proposal diff, and records verifiable source provenance.
-              </p>
-              <div className="space-y-2 text-xs font-mono text-text-secondary">
-                <div className="flex items-center gap-2">
-                  <Check className="w-4 h-4 text-semantic-success" />
-                  <span>Timezone normalized to UTC with local conversion</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Check className="w-4 h-4 text-semantic-success" />
-                  <span>Human-in-the-loop: Zero unapproved database writes</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Check className="w-4 h-4 text-semantic-success" />
-                  <span>Exact source URL and quote evidence preserved</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="p-5 rounded-[12px] border border-border-primary bg-surface-primary shadow-elevation-modal font-mono text-xs">
-              <div className="flex items-center justify-between pb-3 border-b border-border-subtle text-text-muted">
-                <span>Extraction Audit Trail</span>
-                <span className="text-semantic-success">Confidence: 98%</span>
-              </div>
-              <div className="py-3 space-y-2 text-text-secondary">
-                <div>
-                  <span className="text-text-muted">Target: </span>
-                  <span className="text-text-primary">NASA Space Apps 2026</span>
-                </div>
-                <div>
-                  <span className="text-text-muted">Submission Deadline: </span>
-                  <span className="text-semantic-warning">Oct 06, 23:59 UTC</span>
-                </div>
-                <div>
-                  <span className="text-text-muted">Selected Track: </span>
-                  <span className="text-text-primary">Earth Action & Observation</span>
-                </div>
-              </div>
-              <div className="pt-3 border-t border-border-subtle flex justify-end">
-                <Button size="sm" variant="secondary">
-                  Approve staged proposal
-                </Button>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Section 6: Private Identities */}
-        <section className="py-24 border-t border-border-subtle bg-surface-primary/30">
-          <div className="max-w-6xl mx-auto px-6 text-center max-w-3xl">
-            <ShieldCheck className="w-8 h-8 text-text-primary mx-auto mb-4" />
-            <h2 className="text-3xl font-medium tracking-tighter text-text-primary mb-4">
-              Collaborate without compromise.
+        {/* Section 2: Statement + FIG 0.1 / FIG 0.2 / FIG 0.3 Wireframe Pillars */}
+        <section id="capabilities" className="py-20 sm:py-28 border-t border-[#1f1f22] px-4 sm:px-6">
+          <div className="max-w-6xl mx-auto">
+            <h2 className="text-2xl sm:text-4xl font-medium tracking-[-0.025em] leading-[1.15] max-w-4xl mb-14 sm:mb-16">
+              <span className="text-white">A unified command center. </span>
+              <span className="text-[#6e727a]">
+                Designed for solo founders and selective collaborators, VOID unifies projects,
+                competitions, tasks, and context-aware AI in one monochromatic system.
+              </span>
             </h2>
-            <p className="text-text-secondary text-[15px] leading-relaxed mb-8">
-              Invite teammates into isolated projects using Workspace-Scoped Private Identities.
-              They receive dedicated credentials with capability-based permissions—without discovering your private startup ideas or personal notes.
-            </p>
-            <Link href="/register">
-              <Button size="md" variant="primary">
-                Provision a private workspace
-              </Button>
-            </Link>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 border-t border-[#1f1f22]">
+              {/* FIG 0.1 */}
+              <div className="py-8 md:pr-8 md:border-r border-b md:border-b-0 border-[#1f1f22] flex flex-col justify-between gap-8">
+                <div className="text-[11px] font-mono text-[#6e727a]">FIG 0.1</div>
+                <div className="h-36 flex items-center justify-center">
+                  <svg viewBox="0 0 180 120" className="w-44 h-32 text-[#3a3b40]" fill="none">
+                    <path d="M90 14L150 42L90 70L30 42Z" stroke="currentColor" strokeWidth="1.2" />
+                    <path d="M30 56L90 84L150 56" stroke="currentColor" strokeWidth="1.2" />
+                    <path d="M30 70L90 98L150 70" stroke="currentColor" strokeWidth="1.2" />
+                    <circle cx="90" cy="42" r="14" stroke="#6e727a" strokeWidth="1" strokeDasharray="2 2" />
+                  </svg>
+                </div>
+                <div>
+                  <h3 className="text-sm font-medium text-white mb-1.5">CapBAC isolation</h3>
+                  <p className="text-xs text-[#8a8f98] leading-relaxed">
+                    Invite workspace members or private identities with zero implicit leak. Grant
+                    viewer, contributor, editor, or maintainer roles per project or hackathon.
+                  </p>
+                </div>
+              </div>
+
+              {/* FIG 0.2 */}
+              <div className="py-8 md:px-8 md:border-r border-b md:border-b-0 border-[#1f1f22] flex flex-col justify-between gap-8">
+                <div className="text-[11px] font-mono text-[#6e727a]">FIG 0.2</div>
+                <div className="h-36 flex items-center justify-center">
+                  <svg viewBox="0 0 180 120" className="w-44 h-32 text-[#3a3b40]" fill="none">
+                    <rect x="44" y="24" width="38" height="38" rx="4" stroke="#6e727a" strokeWidth="1.2" />
+                    <rect x="96" y="20" width="42" height="42" rx="4" stroke="currentColor" strokeWidth="1.2" />
+                    <rect x="66" y="66" width="44" height="36" rx="4" stroke="currentColor" strokeWidth="1.2" />
+                    <path d="M82 43H96M88 62V66" stroke="#6e727a" strokeWidth="1.2" />
+                  </svg>
+                </div>
+                <div>
+                  <h3 className="text-sm font-medium text-white mb-1.5">Powered by Void Agent</h3>
+                  <p className="text-xs text-[#8a8f98] leading-relaxed">
+                    Scope conversations hierarchically across Tasks, Projects, and Hackathons with
+                    CapBAC-filtered RAG or switch freely to pure Gemini chat.
+                  </p>
+                </div>
+              </div>
+
+              {/* FIG 0.3 */}
+              <div className="py-8 md:pl-8 flex flex-col justify-between gap-8">
+                <div className="text-[11px] font-mono text-[#6e727a]">FIG 0.3</div>
+                <div className="h-36 flex items-center justify-center">
+                  <svg viewBox="0 0 180 120" className="w-44 h-32 text-[#3a3b40]" fill="none">
+                    <path d="M30 92H150" stroke="#6e727a" strokeWidth="1.2" />
+                    <path d="M44 92V72M64 92V58M84 92V44M104 92V30M124 92V18" stroke="currentColor" strokeWidth="1.4" />
+                    <circle cx="124" cy="18" r="3" fill="#ffffff" />
+                  </svg>
+                </div>
+                <div>
+                  <h3 className="text-sm font-medium text-white mb-1.5">Built for execution</h3>
+                  <p className="text-xs text-[#8a8f98] leading-relaxed">
+                    Round-wise hackathon deadlines, 48-hour spike alerts, sticky-note ideation
+                    boards, and Markdown documentation in one sub-second interface.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Section 3: Asymmetric Split — Intake & AI Ingestion */}
+        <section id="ingestion" className="py-20 sm:py-24 border-t border-[#1f1f22] px-4 sm:px-6">
+          <div className="max-w-6xl mx-auto space-y-12">
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
+              <div className="md:col-span-5">
+                <h2 className="text-3xl sm:text-4xl font-medium tracking-[-0.025em] text-white leading-tight">
+                  Intake and<br />ingestion
+                </h2>
+              </div>
+              <div className="md:col-span-7 space-y-4">
+                <p className="text-sm sm:text-base text-[#8a8f98] max-w-xl leading-relaxed">
+                  Paste any hackathon URL or announcement text. VOID&apos;s SSRF-guarded pipeline
+                  extracts deadlines, prize pools, tracks, and rounds into a staged diff proposal
+                  for explicit review before committing.
+                </p>
+                <Link
+                  href="/register"
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-white hover:text-zinc-300 transition-colors"
+                >
+                  <span>Try URL ingestion</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-5">
+              <div className="md:col-span-5 p-5 rounded-[12px] border border-[#272729] bg-[#101011] space-y-3">
+                <div className="text-[11px] font-mono text-[#6e727a]">SOURCE · SSRF GUARDED</div>
+                <div className="px-3 py-2 rounded-[6px] border border-[#272729] bg-[#080809] font-mono text-xs text-[#8a8f98] truncate">
+                  https://devpost.com/hackathons/global-ai-2026
+                </div>
+                <div className="space-y-2 pt-2">
+                  <div className="text-[11px] text-[#8a8f98]">
+                    DNS pre-flight verified · 0 private IPs · Max 3 redirects
+                  </div>
+                </div>
+              </div>
+
+              <div className="md:col-span-7 p-5 rounded-[12px] border border-[#272729] bg-[#101011] space-y-3">
+                <div className="flex items-center justify-between text-[11px] font-mono text-[#6e727a]">
+                  <span>STAGED PROPOSAL DIFF</span>
+                  <span className="text-semantic-success">3 facts ready</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                  <div className="p-3 rounded-[8px] border border-[#1f1f22] bg-[#0b0b0c]">
+                    <div className="text-[10px] font-mono text-[#6e727a] mb-1">PRIZE POOL</div>
+                    <div className="text-white font-medium">$50,000 in prizes</div>
+                  </div>
+                  <div className="p-3 rounded-[8px] border border-[#1f1f22] bg-[#0b0b0c]">
+                    <div className="text-[10px] font-mono text-[#6e727a] mb-1">DEADLINE</div>
+                    <div className="text-white font-medium">Dec 15, 2026</div>
+                  </div>
+                  <div className="p-3 rounded-[8px] border border-[#1f1f22] bg-[#0b0b0c]">
+                    <div className="text-[10px] font-mono text-[#6e727a] mb-1">FORMAT</div>
+                    <div className="text-white font-medium">Online · Global</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Section 4: Asymmetric Split — Planning & Monitoring */}
+        <section id="planning" className="py-20 sm:py-24 border-t border-[#1f1f22] px-4 sm:px-6">
+          <div className="max-w-6xl mx-auto space-y-12">
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
+              <div className="md:col-span-5">
+                <h2 className="text-3xl sm:text-4xl font-medium tracking-[-0.025em] text-white leading-tight">
+                  Planning and<br />monitoring
+                </h2>
+              </div>
+              <div className="md:col-span-7 space-y-4">
+                <p className="text-sm sm:text-base text-[#8a8f98] max-w-xl leading-relaxed">
+                  Track every round-wise hackathon cutoff, project milestone, and member task in
+                  one place. Color-coded urgency pills (&lt;7d red, &lt;14d yellow, 14d+ green)
+                  keep critical deadlines impossible to miss.
+                </p>
+                <Link
+                  href="/register"
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-white hover:text-zinc-300 transition-colors"
+                >
+                  <span>Explore calendar</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              <div className="p-5 rounded-[12px] border border-[#272729] bg-[#101011] space-y-3">
+                <div className="text-[11px] font-mono text-[#6e727a]">DEADLINE INTELLIGENCE</div>
+                <div className="space-y-2">
+                  <div className="px-3 py-2 rounded-[6px] border border-[#1f1f22] bg-[#0b0b0c] flex items-center justify-between text-xs">
+                    <span className="text-white">Round 2 Prototype Freeze</span>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-semantic-danger/15 text-semantic-danger border border-semantic-danger/30">
+                      3d left
+                    </span>
+                  </div>
+                  <div className="px-3 py-2 rounded-[6px] border border-[#1f1f22] bg-[#0b0b0c] flex items-center justify-between text-xs">
+                    <span className="text-white">Final Submission Cutoff</span>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-semantic-warning/15 text-semantic-warning border border-semantic-warning/30">
+                      9d left
+                    </span>
+                  </div>
+                  <div className="px-3 py-2 rounded-[6px] border border-[#1f1f22] bg-[#0b0b0c] flex items-center justify-between text-xs">
+                    <span className="text-white">Demo Day Pitch</span>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-semantic-success/15 text-semantic-success border border-semantic-success/30">
+                      19d left
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-5 rounded-[12px] border border-[#272729] bg-[#101011] space-y-3">
+                <div className="text-[11px] font-mono text-[#6e727a]">MEMBER TASK HIERARCHY</div>
+                <div className="space-y-2 text-xs">
+                  <div className="p-3 rounded-[6px] border border-[#1f1f22] bg-[#0b0b0c] flex items-center justify-between">
+                    <span className="text-white font-medium">Riju · void-core + Deck the Pixels</span>
+                    <span className="font-mono text-[10px] text-semantic-warning">2 active</span>
+                  </div>
+                  <div className="p-3 rounded-[6px] border border-[#1f1f22] bg-[#0b0b0c] flex items-center justify-between">
+                    <span className="text-white font-medium">Alex · pixel-engine</span>
+                    <span className="font-mono text-[10px] text-semantic-success">3 done</span>
+                  </div>
+                  <div className="p-3 rounded-[6px] border border-[#1f1f22] bg-[#0b0b0c] flex items-center justify-between">
+                    <span className="text-white font-medium">Schedule Queue · PostgreSQL</span>
+                    <span className="font-mono text-[10px] text-[#8a8f98]">SKIP LOCKED</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Section 5: Asymmetric Split — Void Agent & Hierarchical RAG */}
+        <section id="agent" className="py-20 sm:py-24 border-t border-[#1f1f22] px-4 sm:px-6">
+          <div className="max-w-6xl mx-auto space-y-12">
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
+              <div className="md:col-span-5">
+                <h2 className="text-3xl sm:text-4xl font-medium tracking-[-0.025em] text-white leading-tight">
+                  Void Agent and<br />context RAG
+                </h2>
+              </div>
+              <div className="md:col-span-7 space-y-4">
+                <p className="text-sm sm:text-base text-[#8a8f98] max-w-xl leading-relaxed">
+                  Switch seamlessly between Gemini models. Filter your context hierarchically from
+                  Task → Project → Hackathon (or Hackathon → Project → Task) so Void answers with
+                  exact README, sticky-note, and deadline grounding.
+                </p>
+                <Link
+                  href="/register"
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-white hover:text-zinc-300 transition-colors"
+                >
+                  <span>Launch Void Agent</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="p-5 rounded-[12px] border border-[#272729] bg-[#101011] space-y-2.5">
+                <div className="text-[11px] font-mono text-[#6e727a]">PROJECT SCOPE</div>
+                <div className="text-xs text-white font-medium">
+                  Reads README, tech stack, GitHub links, tasks, and pinned sticky notes.
+                </div>
+                <div className="text-[11px] font-mono text-[#6e727a]">CapBAC: project.read</div>
+              </div>
+              <div className="p-5 rounded-[12px] border border-[#272729] bg-[#101011] space-y-2.5">
+                <div className="text-[11px] font-mono text-[#6e727a]">HACKATHON SCOPE</div>
+                <div className="text-xs text-white font-medium">
+                  Grounds in tracks, round deadlines, judging criteria, and linked projects.
+                </div>
+                <div className="text-[11px] font-mono text-[#6e727a]">CapBAC: competition.read</div>
+              </div>
+              <div className="p-5 rounded-[12px] border border-[#272729] bg-[#101011] space-y-2.5">
+                <div className="text-[11px] font-mono text-[#6e727a]">FREE CHAT + LOCAL HISTORY</div>
+                <div className="text-xs text-white font-medium">
+                  Multi-chat browser storage with automatic quota alerts and model fallback.
+                </div>
+                <div className="text-[11px] font-mono text-[#6e727a]">Gemini 3 Flash / 3.5 / 4</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Section 6: Architecture / Changelog Timeline */}
+        <section id="changelog" className="py-20 sm:py-24 border-t border-[#1f1f22] px-4 sm:px-6">
+          <div className="max-w-6xl mx-auto">
+            <h2 className="text-3xl sm:text-4xl font-medium tracking-[-0.025em] text-white mb-12">
+              Architecture
+            </h2>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 border-t border-[#1f1f22] pt-8">
+              {CHANGELOG_ITEMS.map((item) => (
+                <div key={item.date} className="space-y-3 relative">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        item.active ? "bg-rose-500" : "bg-[#3a3b40]"
+                      }`}
+                    />
+                    <span className="text-[10px] font-mono text-[#6e727a] tracking-wider">
+                      {item.date}
+                    </span>
+                  </div>
+                  <h3 className="text-sm font-medium text-white">{item.title}</h3>
+                  <p className="text-xs text-[#8a8f98] leading-relaxed">{item.summary}</p>
+                </div>
+              ))}
+            </div>
           </div>
         </section>
       </main>
 
-      {/* Footer */}
-      <footer className="border-t border-border-subtle py-10 px-6 bg-canvas text-xs text-text-muted">
-        <div className="max-w-6xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
-          <div className="flex items-center gap-2">
-            <span className="font-bold text-text-primary">void</span>
-            <span>· Built with Linear-grade craftsmanship for engineers</span>
-          </div>
-          <div className="flex gap-6">
-            <Link href="#features" className="hover:text-text-secondary">Documentation</Link>
-            <Link href="#method" className="hover:text-text-secondary">Architecture</Link>
-            <Link href="https://supabase.com" target="_blank" className="hover:text-text-secondary">PostgreSQL by Supabase</Link>
-          </div>
-        </div>
-      </footer>
+      <Footer />
     </div>
   );
 }

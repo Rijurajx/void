@@ -29,6 +29,7 @@ class Settings(BaseSettings):
 
     # AI
     GEMINI_API_KEY: Optional[str] = None
+    VOID_AGENT_PASSWORD: Optional[str] = None
 
     # Google OAuth2
     GOOGLE_CLIENT_ID: Optional[str] = None

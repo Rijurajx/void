@@ -10,13 +10,21 @@ from src.core.security import generate_secure_token, hash_token_sha256
 from src.api.deps import get_current_user, get_workspace_service, get_auth_service, get_authorization_service
 from src.models.user import User
 from src.models.workspace import Workspace, WorkspaceMembership, WorkspaceInvitation
+from src.models.access_grant import ResourceAccessGrant
+from src.models.project import Project
+from src.models.competition import Competition
 from src.services.workspace_service import WorkspaceService
 from src.services.auth_service import AuthService
-from src.services.authorization_service import AuthorizationService
+from src.services.authorization_service import (
+    AuthorizationService,
+    ROLE_CAPABILITIES,
+    RESOURCE_ROLE_CAPABILITIES,
+)
 from src.services.email_service import EmailService
 from src.schemas.common import ResponseEnvelope
 from src.schemas.workspace import (
     WorkspaceCreate,
+    WorkspaceUpdate,
     WorkspaceResponse,
     WorkspaceMembershipResponse,
     WorkspaceInviteRequest,
@@ -79,6 +87,108 @@ async def get_workspace(
     """Get single workspace metadata with tenant verification."""
     workspace = await ws_service.get_workspace_by_id(workspace_id, current_user)
     return ResponseEnvelope(data=WorkspaceResponse.model_validate(workspace))
+
+
+@router.patch("/{workspace_id}", response_model=ResponseEnvelope[WorkspaceResponse])
+async def update_workspace(
+    workspace_id: uuid.UUID,
+    payload: WorkspaceUpdate,
+    current_user: Annotated[User, Depends(get_current_user)],
+    authz_service: Annotated[AuthorizationService, Depends(get_authorization_service)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Update workspace settings. Requires 'workspace.settings'."""
+    await authz_service.assert_capability(
+        user=current_user,
+        workspace_id=workspace_id,
+        required_capability="workspace.settings",
+    )
+    ws = await db.get(Workspace, workspace_id)
+    if not ws:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found")
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(ws, field, value)
+    await db.commit()
+    await db.refresh(ws)
+    resp = WorkspaceResponse.model_validate(ws)
+    resp.my_role = await authz_service.get_workspace_role(current_user.id, workspace_id)
+    return ResponseEnvelope(data=resp)
+
+
+@router.get("/{workspace_id}/capbac", response_model=ResponseEnvelope[dict])
+async def get_workspace_capbac(
+    workspace_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    authz_service: Annotated[AuthorizationService, Depends(get_authorization_service)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Inspect CapBAC role matrix and active DAG/explicit resource access grants."""
+    await authz_service.assert_capability(
+        user=current_user,
+        workspace_id=workspace_id,
+        required_capability="workspace.read",
+    )
+    my_role = await authz_service.get_workspace_role(current_user.id, workspace_id) or "member"
+    my_caps = sorted(ROLE_CAPABILITIES.get(my_role, set()))
+    can_manage = await authz_service.check_capability(
+        user=current_user,
+        workspace_id=workspace_id,
+        required_capability="workspace.manage_members",
+    )
+
+    grant_stmt = (
+        select(ResourceAccessGrant, User.display_name)
+        .join(User, User.id == ResourceAccessGrant.user_id)
+        .where(ResourceAccessGrant.workspace_id == workspace_id)
+    )
+    if not can_manage:
+        grant_stmt = grant_stmt.where(ResourceAccessGrant.user_id == current_user.id)
+
+    rows = (await db.execute(grant_stmt)).all()
+    proj_ids = [g.resource_id for g, _ in rows if g.resource_type == "project"]
+    comp_ids = [g.resource_id for g, _ in rows if g.resource_type == "competition"]
+
+    proj_names: dict[uuid.UUID, str] = {}
+    if proj_ids:
+        for pid, pname in (await db.execute(select(Project.id, Project.name).where(Project.id.in_(proj_ids)))).all():
+            proj_names[pid] = pname
+
+    comp_names: dict[uuid.UUID, str] = {}
+    if comp_ids:
+        for cid, cname in (await db.execute(select(Competition.id, Competition.name).where(Competition.id.in_(comp_ids)))).all():
+            comp_names[cid] = cname
+
+    grants_out = []
+    for g, uname in rows:
+        rname = (
+            proj_names.get(g.resource_id)
+            if g.resource_type == "project"
+            else comp_names.get(g.resource_id)
+            if g.resource_type == "competition"
+            else str(g.resource_id)
+        )
+        grants_out.append(
+            {
+                "id": str(g.id),
+                "user_id": str(g.user_id),
+                "user_name": uname,
+                "resource_type": g.resource_type,
+                "resource_id": str(g.resource_id),
+                "resource_name": rname or g.resource_type,
+                "role": g.role,
+                "is_inherited": g.is_inherited,
+            }
+        )
+
+    return ResponseEnvelope(
+        data={
+            "my_workspace_role": my_role,
+            "my_capabilities": my_caps,
+            "workspace_roles": {k: sorted(v) for k, v in ROLE_CAPABILITIES.items()},
+            "resource_roles": {k: sorted(v) for k, v in RESOURCE_ROLE_CAPABILITIES.items()},
+            "resource_grants": grants_out,
+        }
+    )
 
 
 @router.post("/{workspace_id}/members/provision-private", response_model=ResponseEnvelope[PrivateMemberProvisionResponse])
