@@ -14,10 +14,17 @@ import {
   Users,
   Shield,
   Trash2,
+  Eye,
+  Pencil,
+  Share2,
+  Save,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ConfirmDeleteModal } from "@/components/ui/confirm-delete-modal";
+import { ShareBriefModal } from "@/components/share/share-brief-modal";
+import { HackathonBriefView } from "@/components/brief/brief-views";
+import { MarkdownEditor } from "@/components/ui/markdown-editor";
 import { WaveformLoader } from "@/components/ui/waveform-loader";
 import { DateTimePicker } from "@/components/ui/date-time-picker";
 import { StickyNotesBoard } from "@/components/sticky-notes/sticky-notes-board";
@@ -65,9 +72,18 @@ interface CompetitionDetail {
   id: string;
   name: string;
   organizer?: string;
+  short_description?: string;
+  official_website?: string;
+  registration_url?: string;
+  submission_url?: string;
   status: string;
   format: string;
+  location?: string;
   prize_pool?: string;
+  rules_summary?: string;
+  judging_criteria?: string;
+  team_size_min?: number;
+  team_size_max?: number;
   submission_deadline?: string;
   my_role?: string;
   tracks: TrackItem[];
@@ -113,6 +129,20 @@ export default function CompetitionDetailPage() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deletingComp, setDeletingComp] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<"view" | "edit">("view");
+  const [shareOpen, setShareOpen] = useState(false);
+
+  // Editable brief fields
+  const [editOrganizer, setEditOrganizer] = useState("");
+  const [editPrizePool, setEditPrizePool] = useState("");
+  const [editLocation, setEditLocation] = useState("");
+  const [editWebsite, setEditWebsite] = useState("");
+  const [editRegUrl, setEditRegUrl] = useState("");
+  const [editSubUrl, setEditSubUrl] = useState("");
+  const [editShortDesc, setEditShortDesc] = useState("");
+  const [editRules, setEditRules] = useState("");
+  const [editJudging, setEditJudging] = useState("");
+  const [savingBrief, setSavingBrief] = useState(false);
 
   const [comp, setComp] = useState<CompetitionDetail | null>(null);
   const [allProjects, setAllProjects] = useState<WorkspaceProject[]>([]);
@@ -143,7 +173,19 @@ export default function CompetitionDetailPage() {
         ApiClient.request<ResourceMember[]>(`/competitions/${compId}/members?workspace_id=${activeWorkspace.id}`),
         ApiClient.request<WorkspaceMember[]>(`/workspaces/${activeWorkspace.id}/members`),
       ]);
-      if (compRes.success && compRes.data) setComp(compRes.data);
+      if (compRes.success && compRes.data) {
+        const c = compRes.data;
+        setComp(c);
+        setEditOrganizer(c.organizer || "");
+        setEditPrizePool(c.prize_pool || "");
+        setEditLocation(c.location || "");
+        setEditWebsite(c.official_website || "");
+        setEditRegUrl(c.registration_url || "");
+        setEditSubUrl(c.submission_url || "");
+        setEditShortDesc(c.short_description || "");
+        setEditRules(c.rules_summary || "");
+        setEditJudging(c.judging_criteria || "");
+      }
       if (projRes.success && projRes.data) setAllProjects(projRes.data);
       if (cmRes.success && cmRes.data) setCompMembers(cmRes.data);
       if (wmRes.success && wmRes.data) setWsMembers(wmRes.data);
@@ -305,6 +347,31 @@ export default function CompetitionDetailPage() {
   const canManageCompMembers = ["owner", "co_owner", "admin", "maintainer"].includes(compRole);
   const canDeleteComp = ["owner", "co_owner", "admin"].includes(compRole);
 
+  const handleSaveBrief = async () => {
+    if (!activeWorkspace || !comp || !canEditComp) return;
+    setSavingBrief(true);
+    try {
+      await ApiClient.request(`/competitions/${comp.id}?workspace_id=${activeWorkspace.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          organizer: editOrganizer || null,
+          prize_pool: editPrizePool || null,
+          location: editLocation || null,
+          official_website: editWebsite || null,
+          registration_url: editRegUrl || null,
+          submission_url: editSubUrl || null,
+          short_description: editShortDesc || null,
+          rules_summary: editRules || null,
+          judging_criteria: editJudging || null,
+        }),
+      });
+      await loadAll();
+      setViewMode("view");
+    } finally {
+      setSavingBrief(false);
+    }
+  };
+
   const handleDeleteComp = async () => {
     if (!activeWorkspace || !comp || !canDeleteComp) return;
     setDeletingComp(true);
@@ -389,6 +456,44 @@ export default function CompetitionDetailPage() {
             )}
           </div>
 
+          <button
+            type="button"
+            onClick={() => setShareOpen(true)}
+            className="h-8 px-2.5 rounded-[6px] border border-border-primary bg-surface-secondary text-text-secondary hover:text-text-primary inline-flex items-center gap-1.5 font-mono text-[11px] transition-colors"
+          >
+            <Share2 className="w-3.5 h-3.5" />
+            <span>Share</span>
+          </button>
+
+          {canEditComp && (
+            <div className="inline-flex items-center rounded-[6px] border border-border-primary bg-surface-secondary p-0.5 font-mono text-[11px]">
+              <button
+                type="button"
+                onClick={() => setViewMode("view")}
+                className={`px-2 py-1 rounded-[4px] inline-flex items-center gap-1 transition-colors ${
+                  viewMode === "view"
+                    ? "bg-surface-primary text-text-primary"
+                    : "text-text-muted hover:text-text-primary"
+                }`}
+              >
+                <Eye className="w-3 h-3" />
+                <span>View</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("edit")}
+                className={`px-2 py-1 rounded-[4px] inline-flex items-center gap-1 transition-colors ${
+                  viewMode === "edit"
+                    ? "bg-surface-primary text-text-primary"
+                    : "text-text-muted hover:text-text-primary"
+                }`}
+              >
+                <Pencil className="w-3 h-3" />
+                <span>Edit</span>
+              </button>
+            </div>
+          )}
+
           {canDeleteComp && (
             <>
               <button
@@ -418,6 +523,83 @@ export default function CompetitionDetailPage() {
         </div>
       </div>
 
+      {/* Hackathon Brief (View Mode vs Edit Mode) */}
+      <div className="p-6 rounded-[12px] border border-border-primary bg-surface-primary shadow-specular-top space-y-4">
+        {viewMode === "edit" && canEditComp ? (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="text-[11px] font-mono uppercase tracking-wider text-text-muted">
+                Edit Hackathon Brief
+              </div>
+              <Button size="sm" onClick={handleSaveBrief} disabled={savingBrief} className="gap-1.5">
+                <Save className="w-3.5 h-3.5" />
+                <span>{savingBrief ? "Saving..." : "Save Brief"}</span>
+              </Button>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="text-[11px] text-text-muted block mb-1">Organizer</label>
+                <Input value={editOrganizer} onChange={(e) => setEditOrganizer(e.target.value)} placeholder="ETHGlobal / MLH" />
+              </div>
+              <div>
+                <label className="text-[11px] text-text-muted block mb-1">Prize Pool</label>
+                <Input value={editPrizePool} onChange={(e) => setEditPrizePool(e.target.value)} placeholder="$50,000" />
+              </div>
+              <div>
+                <label className="text-[11px] text-text-muted block mb-1">Location</label>
+                <Input value={editLocation} onChange={(e) => setEditLocation(e.target.value)} placeholder="San Francisco / Online" />
+              </div>
+              <div>
+                <label className="text-[11px] text-text-muted block mb-1">Official Website</label>
+                <Input value={editWebsite} onChange={(e) => setEditWebsite(e.target.value)} placeholder="https://hackathon.dev" />
+              </div>
+              <div>
+                <label className="text-[11px] text-text-muted block mb-1">Registration URL</label>
+                <Input value={editRegUrl} onChange={(e) => setEditRegUrl(e.target.value)} placeholder="https://hackathon.dev/register" />
+              </div>
+              <div>
+                <label className="text-[11px] text-text-muted block mb-1">Submission Portal URL</label>
+                <Input value={editSubUrl} onChange={(e) => setEditSubUrl(e.target.value)} placeholder="https://devpost.com/..." />
+              </div>
+            </div>
+            <div>
+              <label className="text-[11px] font-mono uppercase tracking-wider text-text-muted block mb-1.5">
+                Overview (Markdown)
+              </label>
+              <MarkdownEditor value={editShortDesc} onChange={setEditShortDesc} minHeight={100} placeholder="Describe the hackathon theme, goals, and key notes..." />
+            </div>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div>
+                <label className="text-[11px] font-mono uppercase tracking-wider text-text-muted block mb-1.5">
+                  Rules Summary (Markdown)
+                </label>
+                <MarkdownEditor value={editRules} onChange={setEditRules} minHeight={100} placeholder="Eligibility, open-source rules, team constraints..." />
+              </div>
+              <div>
+                <label className="text-[11px] font-mono uppercase tracking-wider text-text-muted block mb-1.5">
+                  Judging Criteria (Markdown)
+                </label>
+                <MarkdownEditor value={editJudging} onChange={setEditJudging} minHeight={100} placeholder="Technical execution, design, impact..." />
+              </div>
+            </div>
+          </div>
+        ) : (
+          <HackathonBriefView comp={comp} />
+        )}
+      </div>
+
+      {activeWorkspace && (
+        <ShareBriefModal
+          open={shareOpen}
+          resourceType="competition"
+          resourceId={comp.id}
+          workspaceId={activeWorkspace.id}
+          resourceTitle={comp.name}
+          canEdit={canEditComp}
+          onClose={() => setShareOpen(false)}
+        />
+      )}
+
       {/* Linked Projects & Permission Inheritance */}
       <div className="p-5 rounded-[12px] border border-border-primary bg-surface-primary shadow-specular-top space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -431,7 +613,7 @@ export default function CompetitionDetailPage() {
             </p>
           </div>
 
-          {canEditComp && unlinkedProjects.length > 0 && (
+          {viewMode === "edit" && canEditComp && unlinkedProjects.length > 0 && (
             <div className="flex items-center gap-2">
               <select
                 value={selectedProjectId}
@@ -470,7 +652,7 @@ export default function CompetitionDetailPage() {
                   <span className="font-mono text-[10px] text-semantic-success">
                     {lp.inherit_permissions ? "Inheriting access" : "Isolated"}
                   </span>
-                  {canEditComp && (
+                  {viewMode === "edit" && canEditComp && (
                     <button
                       type="button"
                       onClick={() => handleUnlink(lp.project_id)}
@@ -495,7 +677,7 @@ export default function CompetitionDetailPage() {
             <Layers className="w-4 h-4 text-text-secondary" />
             <span>Tracks</span>
           </h2>
-          {canEditComp && (
+          {viewMode === "edit" && canEditComp && (
             <form onSubmit={handleAddTrack} className="flex gap-2">
               <Input
                 value={trackName}
@@ -523,7 +705,7 @@ export default function CompetitionDetailPage() {
             <Flag className="w-4 h-4 text-text-secondary" />
             <span>Competition Rounds</span>
           </h2>
-          {canEditComp && (
+          {viewMode === "edit" && canEditComp && (
             <form onSubmit={handleAddRound} className="space-y-2">
               <div className="flex gap-2">
                 <Input
@@ -600,7 +782,7 @@ export default function CompetitionDetailPage() {
           </p>
         </div>
 
-        {canEditComp && (
+        {viewMode === "edit" && canEditComp && (
           <form onSubmit={handleFreezeSubmission} className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
             <Input
               required
@@ -661,8 +843,8 @@ export default function CompetitionDetailPage() {
         )}
       </div>
 
-      {/* Team & Competition Access Control */}
-      {canManageCompMembers && (
+      {/* Team & Competition Access Control (only in Edit mode) */}
+      {viewMode === "edit" && canManageCompMembers && (
         <div className="p-5 rounded-[12px] border border-border-primary bg-surface-primary shadow-specular-top space-y-4">
           <div>
             <h2 className="text-sm font-medium text-text-primary flex items-center gap-2">
@@ -737,6 +919,7 @@ export default function CompetitionDetailPage() {
           workspaceId={activeWorkspace.id}
           resourceType="competition"
           resourceId={comp.id}
+          readOnly={viewMode === "view"}
         />
       )}
     </div>

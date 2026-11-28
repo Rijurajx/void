@@ -48,6 +48,7 @@ interface StickyNotesBoardProps {
   workspaceId: string;
   resourceType: "project" | "competition";
   resourceId: string;
+  readOnly?: boolean;
 }
 
 const PRESET_COLORS = [
@@ -74,6 +75,7 @@ export function StickyNotesBoard({
   workspaceId,
   resourceType,
   resourceId,
+  readOnly = false,
 }: StickyNotesBoardProps) {
   const { user } = useWorkspace();
   const [notes, setNotes] = useState<StickyNoteItem[]>([]);
@@ -227,7 +229,11 @@ export function StickyNotesBoard({
     await loadNotes();
   };
 
-  const isCreator = activeNote ? activeNote.created_by === user?.id : true;
+  const isCreator = !readOnly && (activeNote ? activeNote.created_by === user?.id : true);
+
+  if (readOnly && !loading && notes.length === 0) {
+    return null;
+  }
 
   return (
     <div className="p-5 rounded-[12px] border border-border-primary bg-surface-primary shadow-specular-top space-y-4">
@@ -238,13 +244,17 @@ export function StickyNotesBoard({
             <span>Sticky Notes &amp; Pinned Ideas</span>
           </h2>
           <p className="text-[11px] text-text-muted mt-0.5">
-            Pin ideas, references, links, and attachments. Click any square note to expand; only the creator can edit.
+            {readOnly
+              ? "Pinned ideas and references. Click any square note to expand."
+              : "Pin ideas, references, links, and attachments. Click any square note to expand; only the creator can edit."}
           </p>
         </div>
-        <Button size="sm" variant="secondary" onClick={openCreateModal} className="gap-1.5">
-          <Plus className="w-3.5 h-3.5" />
-          <span>Pin Idea</span>
-        </Button>
+        {!readOnly && (
+          <Button size="sm" variant="secondary" onClick={openCreateModal} className="gap-1.5">
+            <Plus className="w-3.5 h-3.5" />
+            <span>Pin Idea</span>
+          </Button>
+        )}
       </div>
 
       {loading ? (
@@ -252,9 +262,11 @@ export function StickyNotesBoard({
       ) : notes.length === 0 ? (
         <div className="py-8 text-center border border-dashed border-border-subtle rounded-[8px]">
           <p className="text-xs text-text-muted mb-2">No sticky notes pinned yet.</p>
-          <Button size="sm" variant="secondary" onClick={openCreateModal}>
-            Create first sticky note
-          </Button>
+          {!readOnly && (
+            <Button size="sm" variant="secondary" onClick={openCreateModal}>
+              Create first sticky note
+            </Button>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">

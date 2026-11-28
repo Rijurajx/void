@@ -20,12 +20,17 @@ import {
   Users,
   Video,
   X,
+  Eye,
+  Pencil,
+  Share2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ConfirmDeleteModal } from "@/components/ui/confirm-delete-modal";
+import { ShareBriefModal } from "@/components/share/share-brief-modal";
+import { ProjectBriefView } from "@/components/brief/brief-views";
 import { WaveformLoader } from "@/components/ui/waveform-loader";
-import { MarkdownEditor, MarkdownViewer } from "@/components/ui/markdown-editor";
+import { MarkdownEditor } from "@/components/ui/markdown-editor";
 import { StickyNotesBoard } from "@/components/sticky-notes/sticky-notes-board";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { ApiClient } from "@/lib/api";
@@ -147,6 +152,8 @@ export default function ProjectDetailPage() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deletingProject, setDeletingProject] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<"view" | "edit">("view");
+  const [shareOpen, setShareOpen] = useState(false);
 
   const [project, setProject] = useState<ProjectDetail | null>(null);
   const [progress, setProgress] = useState<ProgressData | null>(null);
@@ -303,6 +310,7 @@ export default function ProjectDetailPage() {
         }),
       });
       await loadAll();
+      setViewMode("view");
     } finally {
       setSavingProject(false);
     }
@@ -440,6 +448,44 @@ export default function ProjectDetailPage() {
                 {project.status}
               </span>
             )}
+            <button
+              type="button"
+              onClick={() => setShareOpen(true)}
+              className="h-8 px-2.5 rounded-[6px] border border-border-primary bg-surface-secondary text-text-secondary hover:text-text-primary inline-flex items-center gap-1.5 transition-colors"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              <span>Share</span>
+            </button>
+
+            {canEditProjectMeta && (
+              <div className="inline-flex items-center rounded-[6px] border border-border-primary bg-surface-secondary p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setViewMode("view")}
+                  className={`px-2 py-1 rounded-[4px] inline-flex items-center gap-1 transition-colors ${
+                    viewMode === "view"
+                      ? "bg-surface-primary text-text-primary"
+                      : "text-text-muted hover:text-text-primary"
+                  }`}
+                >
+                  <Eye className="w-3 h-3" />
+                  <span>View</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode("edit")}
+                  className={`px-2 py-1 rounded-[4px] inline-flex items-center gap-1 transition-colors ${
+                    viewMode === "edit"
+                      ? "bg-surface-primary text-text-primary"
+                      : "text-text-muted hover:text-text-primary"
+                  }`}
+                >
+                  <Pencil className="w-3 h-3" />
+                  <span>Edit</span>
+                </button>
+              </div>
+            )}
+
             {canDeleteProject && (
               <>
                 <button
@@ -469,8 +515,8 @@ export default function ProjectDetailPage() {
           </div>
         </div>
 
-        {/* Description & Documentation */}
-        {canEditProjectMeta ? (
+        {/* Description & Documentation (Edit Mode vs Parsed Brief View Mode) */}
+        {viewMode === "edit" && canEditProjectMeta ? (
           <div className="space-y-4">
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               <div>
@@ -827,37 +873,30 @@ export default function ProjectDetailPage() {
             </div>
           </div>
         ) : (
-          <div className="space-y-4">
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <div className="p-3.5 rounded-[8px] border border-border-subtle bg-surface-secondary/20">
-                <div className="text-[10px] font-mono uppercase tracking-wider text-text-muted mb-1.5">
-                  Description
-                </div>
-                <MarkdownViewer content={project.short_description} />
-              </div>
-              {project.purpose && (
-                <div className="p-3.5 rounded-[8px] border border-border-subtle bg-surface-secondary/20">
-                  <div className="text-[10px] font-mono uppercase tracking-wider text-text-muted mb-1.5">
-                    Purpose
-                  </div>
-                  <MarkdownViewer content={project.purpose} />
-                </div>
-              )}
-            </div>
-
-            {project.readme_markdown && (
-              <div className="p-4 rounded-[8px] border border-border-subtle bg-surface-secondary/20">
-                <div className="text-[10px] font-mono uppercase tracking-wider text-text-muted mb-2">
-                  Technical Documentation
-                </div>
-                <MarkdownViewer content={project.readme_markdown} />
-              </div>
-            )}
-          </div>
+          <ProjectBriefView
+            project={{
+              ...project,
+              tasks_summary: progress
+                ? { total: progress.total_tasks, completed: progress.completed_tasks }
+                : null,
+            }}
+          />
         )}
 
-        {/* Quick Links & Categorized Tech Stack Bar (visible to all roles) */}
-        {(() => {
+        {activeWorkspace && (
+          <ShareBriefModal
+            open={shareOpen}
+            resourceType="project"
+            resourceId={project.id}
+            workspaceId={activeWorkspace.id}
+            resourceTitle={project.name}
+            canEdit={canEditProjectMeta}
+            onClose={() => setShareOpen(false)}
+          />
+        )}
+
+        {/* Quick Links & Categorized Tech Stack Bar (shown in Edit mode as live preview) */}
+        {viewMode === "edit" && canEditProjectMeta && (() => {
           const githubLinks = getLinkList(project.custom_field_values, "github_links", project.github_url, "GitHub");
           const deploymentLinks = getLinkList(project.custom_field_values, "deployment_links", project.deployment_url, "Live Deployment");
           const docsLinks = getLinkList(project.custom_field_values, "docs_links", project.docs_url, "Docs");
@@ -999,8 +1038,8 @@ export default function ProjectDetailPage() {
         )}
       </div>
 
-      {/* Add Task Inline Form (hidden for read-only viewers) */}
-      {canEdit && (
+      {/* Add Task Inline Form (only in Edit mode) */}
+      {viewMode === "edit" && canEdit && (
         <form onSubmit={handleAddTask} className="flex flex-wrap sm:flex-nowrap gap-2">
           <Input
             value={newTaskTitle}
@@ -1105,8 +1144,8 @@ export default function ProjectDetailPage() {
         )}
       </div>
 
-      {/* Team & Manual Access Grants */}
-      {canManageMembers && (
+      {/* Team & Manual Access Grants (only in Edit mode) */}
+      {viewMode === "edit" && canManageMembers && (
         <div className="p-5 rounded-[12px] border border-border-primary bg-surface-primary shadow-specular-top space-y-4">
           <div>
             <h2 className="text-sm font-medium text-text-primary flex items-center gap-2">
@@ -1188,6 +1227,7 @@ export default function ProjectDetailPage() {
           workspaceId={activeWorkspace.id}
           resourceType="project"
           resourceId={project.id}
+          readOnly={viewMode === "view"}
         />
       )}
     </div>

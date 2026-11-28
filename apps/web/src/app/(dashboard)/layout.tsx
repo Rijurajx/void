@@ -124,42 +124,42 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   const initial = user?.display_name?.charAt(0).toUpperCase() || "V";
 
   return (
-    <div className="h-screen overflow-hidden bg-canvas text-text-primary flex flex-col font-sans">
+    <div className="min-h-[100dvh] md:h-screen md:overflow-hidden bg-canvas text-text-primary flex flex-col font-sans">
       {/* Top Application Bar */}
-      <header className="relative h-12 border-b border-border-subtle bg-surface-primary px-4 flex items-center justify-between z-50 flex-shrink-0">
-        <div className="flex items-center gap-3">
+      <header className="sticky top-0 h-12 border-b border-border-subtle bg-surface-primary/95 backdrop-blur-md px-3 sm:px-4 flex items-center justify-between gap-2 z-50 flex-shrink-0">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <button
             onClick={() => setSidebarOpen(!sidebarOpen)}
-            className="p-1.5 rounded-[4px] text-text-muted hover:text-text-primary hover:bg-surface-secondary transition-colors"
+            className="p-1.5 rounded-[4px] text-text-muted hover:text-text-primary hover:bg-surface-secondary transition-colors shrink-0"
             aria-label="Toggle sidebar"
           >
             {sidebarOpen ? <PanelLeftClose className="w-4 h-4" /> : <PanelLeft className="w-4 h-4" />}
           </button>
 
-          <Link href="/" className="flex items-center gap-2 font-bold text-sm tracking-tight text-text-primary hover:opacity-80 transition-opacity">
+          <Link href="/" className="flex items-center gap-2 font-bold text-sm tracking-tight text-text-primary hover:opacity-80 transition-opacity shrink-0">
             <div className="w-4 h-4 rounded-[2px] bg-text-primary flex items-center justify-center">
               <div className="w-1.5 h-1.5 bg-canvas rounded-[0.5px]" />
             </div>
             <span>void</span>
           </Link>
 
-          <div className="h-4 w-[1px] bg-border-primary mx-1" />
+          <div className="h-4 w-[1px] bg-border-primary mx-0.5 sm:mx-1 shrink-0" />
 
           {/* Live Workspace Switcher */}
-          <div className="relative">
+          <div className="relative min-w-0">
             <button
               type="button"
               onClick={() => setSwitcherOpen((o) => !o)}
-              className="flex items-center gap-1.5 px-2 py-1 rounded-[4px] hover:bg-surface-secondary cursor-pointer text-xs font-medium text-text-secondary hover:text-text-primary transition-colors"
+              className="flex items-center gap-1.5 px-2 py-1 rounded-[4px] hover:bg-surface-secondary cursor-pointer text-xs font-medium text-text-secondary hover:text-text-primary transition-colors max-w-full"
             >
-              <span>
+              <span className="truncate max-w-[130px] sm:max-w-[260px] md:max-w-none">
                 {loading
                   ? "Loading..."
                   : activeWorkspace
                   ? `${activeWorkspace.name} (${activeWorkspace.my_role || "member"})`
                   : "Workspace"}
               </span>
-              <ChevronDown className="w-3 h-3 text-text-muted" />
+              <ChevronDown className="w-3 h-3 text-text-muted shrink-0" />
             </button>
 
             {switcherOpen && (
@@ -314,22 +314,22 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
       </header>
 
       {/* Workspace Tri-Pane Body */}
-      <div className="flex flex-1 min-h-0 overflow-hidden relative">
+      <div className="flex flex-1 min-h-0 md:overflow-hidden relative">
         {sidebarOpen && (
           <div
-            className="fixed inset-0 top-12 z-30 bg-black/50 backdrop-blur-[2px] md:hidden"
+            className="fixed inset-0 top-12 z-40 bg-black/60 backdrop-blur-[2px] md:hidden"
             onClick={() => setSidebarOpen(false)}
           />
         )}
         <aside
           aria-hidden={!sidebarOpen}
-          className={`fixed top-12 bottom-0 left-0 z-40 md:static border-r border-border-subtle bg-surface-primary flex-shrink-0 overflow-hidden transition-all duration-200 ease-out ${
+          className={`fixed top-12 bottom-0 left-0 z-50 w-64 border-r border-border-subtle bg-surface-primary transition-transform duration-200 ease-out md:static md:top-auto md:bottom-auto md:z-auto md:translate-x-0 md:flex-shrink-0 md:overflow-hidden md:transition-all ${
             sidebarOpen
-              ? "w-60 opacity-100 translate-x-0"
-              : "w-0 opacity-0 -translate-x-full md:translate-x-0 border-r-0 pointer-events-none"
+              ? "translate-x-0 pointer-events-auto md:w-60 md:opacity-100"
+              : "-translate-x-full pointer-events-none md:w-0 md:opacity-0 md:border-r-0"
           }`}
         >
-          <div className="w-60 h-full p-3 flex flex-col justify-between overflow-y-auto text-xs">
+          <div className="w-64 md:w-60 h-full p-3 flex flex-col justify-between overflow-y-auto text-xs">
             <div className="space-y-5">
               {/* Personal Scope */}
               <div>
@@ -402,7 +402,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
           </div>
         </aside>
 
-        <main className="flex-1 min-w-0 overflow-y-auto bg-surface-secondary/20 p-4 sm:p-6 md:p-8">
+        <main className="flex-1 min-w-0 md:overflow-y-auto bg-surface-secondary/20 p-4 sm:p-6 md:p-8">
           <div className="max-w-5xl mx-auto">{children}</div>
         </main>
       </div>

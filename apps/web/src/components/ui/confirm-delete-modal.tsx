@@ -64,7 +64,7 @@ export function ConfirmDeleteModal({
 
   return (
     <div
-      className={`fixed inset-0 z-50 flex items-end justify-center p-4 sm:p-6 transition-opacity duration-200 ${
+      className={`fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 transition-opacity duration-200 ${
         entered ? "opacity-100" : "opacity-0"
       }`}
       role="dialog"
@@ -79,11 +79,11 @@ export function ConfirmDeleteModal({
         }}
       />
 
-      {/* Bottom-anchored sheet/modal */}
+      {/* Centered modal */}
       <form
         onSubmit={handleSubmit}
         className={`relative z-10 w-full max-w-md rounded-[14px] border border-border-primary bg-surface-primary shadow-2xl p-5 space-y-4 transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-          entered ? "translate-y-0 opacity-100" : "translate-y-6 opacity-0"
+          entered ? "scale-100 translate-y-0 opacity-100" : "scale-95 translate-y-2 opacity-0"
         }`}
       >
         <div className="flex items-start justify-between gap-3">
