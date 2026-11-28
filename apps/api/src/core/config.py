@@ -1,3 +1,4 @@
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from typing import Optional
 
@@ -21,6 +22,11 @@ class Settings(BaseSettings):
 
     # Origins
     FRONTEND_ORIGIN: str = "http://localhost:3000"
+
+    @field_validator("FRONTEND_ORIGIN", mode="before")
+    @classmethod
+    def _strip_trailing_slash(cls, v: str) -> str:
+        return str(v).strip().rstrip("/")
 
     # Supabase credentials (optional for backend queries, used for storage signed URLs)
     SUPABASE_URL: Optional[str] = None

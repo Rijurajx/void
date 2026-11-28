@@ -70,7 +70,7 @@ class AuthService:
                         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=msg)
                 else:
                     resp = await client.post(
-                        f"{settings.SUPABASE_URL}/auth/v1/resend",
+                        f"{settings.SUPABASE_URL}/auth/v1/resend?redirect_to={redirect_to}",
                         headers=headers,
                         json={"type": "signup", "email": user.email},
                     )
