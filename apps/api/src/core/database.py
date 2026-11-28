@@ -1,19 +1,29 @@
+import os
 from collections.abc import AsyncGenerator
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
     create_async_engine,
 )
+from sqlalchemy.pool import NullPool
 from src.core.config import settings
 
-# In production with Supabase connection pooling (port 6543 or 5432)
-# asyncpg engine with optimized pool sizing
-engine = create_async_engine(
-    settings.DATABASE_URL,
-    echo=(settings.ENVIRONMENT == "development"),
-    pool_size=10,
-    max_overflow=20,
-    pool_pre_ping=True,
+# On Vercel serverless, use NullPool so ephemeral lambdas never exhaust Supabase session limits.
+_is_serverless = bool(os.getenv("VERCEL"))
+engine = (
+    create_async_engine(
+        settings.DATABASE_URL,
+        echo=(settings.ENVIRONMENT == "development"),
+        poolclass=NullPool,
+    )
+    if _is_serverless
+    else create_async_engine(
+        settings.DATABASE_URL,
+        echo=(settings.ENVIRONMENT == "development"),
+        pool_size=5,
+        max_overflow=5,
+        pool_pre_ping=True,
+    )
 )
 
 async_session_maker = async_sessionmaker(

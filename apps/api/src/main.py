@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import os
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
@@ -28,15 +29,18 @@ async def _reminder_worker_loop() -> None:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    worker_task = asyncio.create_task(_reminder_worker_loop())
+    worker_task = None
+    if not os.getenv("VERCEL"):
+        worker_task = asyncio.create_task(_reminder_worker_loop())
     try:
         yield
     finally:
-        worker_task.cancel()
-        try:
-            await worker_task
-        except asyncio.CancelledError:
-            pass
+        if worker_task:
+            worker_task.cancel()
+            try:
+                await worker_task
+            except asyncio.CancelledError:
+                pass
 
 
 app = FastAPI(
@@ -53,10 +57,11 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
-        settings.FRONTEND_ORIGIN,
+        settings.FRONTEND_ORIGIN.rstrip("/"),
         "http://localhost:3000",
-        "http://127.0.0.1:3000"
+        "http://127.0.0.1:3000",
     ],
+    allow_origin_regex=r"https://.*\.vercel\.app",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

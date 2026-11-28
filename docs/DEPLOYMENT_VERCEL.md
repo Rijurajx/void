@@ -1,0 +1,44 @@
+# Deploying VOID (Frontend + Backend) on Vercel
+
+Deploy **VOID** as two separate Vercel projects connected to the same Git repository (`https://github.com/Rijurajx/void`):
+
+---
+
+## 1. Deploy the Backend (`apps/api`)
+
+1. In Vercel, click **Add New → Project** and import your `void` repository.
+2. Set **Root Directory** to `apps/api`.
+3. Vercel automatically detects `apps/api/vercel.json`, `api/index.py`, and `requirements.txt`.
+4. Add the following **Environment Variables** in Vercel Project Settings:
+   - `ENVIRONMENT`: `production`
+   - `DATABASE_URL`: your Supabase Session Pooler `postgresql+asyncpg://...` string
+   - `DATABASE_URL_SYNC`: your Supabase Session Pooler `postgresql+psycopg2://...` string
+   - `JWT_SECRET_KEY`: strong random secret
+   - `GEMINI_API_KEY`: your Google AI Studio API key
+   - `VOID_AGENT_PASSWORD`: your secret password for unlocking Void Agent
+   - `GOOGLE_CLIENT_ID`: your Google OAuth Client ID
+   - `GOOGLE_CLIENT_SECRET`: your Google OAuth Client Secret
+   - `GOOGLE_REDIRECT_URI`: `https://<your-api-project>.vercel.app/api/v1/auth/google/callback`
+   - `FRONTEND_ORIGIN`: `https://<your-web-project>.vercel.app` (update once frontend is deployed)
+   - `RESEND_API_KEY` / `SMTP_*` (if using email invites/verification in production)
+5. Deploy and verify `https://<your-api-project>.vercel.app/health` returns `{"status": "ok"}`.
+
+---
+
+## 2. Deploy the Frontend (`apps/web`)
+
+1. In Vercel, click **Add New → Project** and import the same `void` repository.
+2. Set **Root Directory** to `apps/web` (Framework Preset: **Next.js**).
+3. Add the following **Environment Variables**:
+   - `NEXT_PUBLIC_API_URL`: `https://<your-api-project>.vercel.app/api/v1`
+   - `NEXT_PUBLIC_APP_URL`: `https://<your-web-project>.vercel.app`
+4. Deploy!
+
+---
+
+## 3. Post-Deploy Wiring (OAuth & CORS)
+
+1. Copy your deployed frontend URL (`https://<your-web-project>.vercel.app`) into the **backend** Vercel project's `FRONTEND_ORIGIN` env var and redeploy the backend.
+2. In **Google Cloud Console → APIs & Services → Credentials → OAuth 2.0 Client**:
+   - Add `https://<your-api-project>.vercel.app/api/v1/auth/google/callback` to **Authorized redirect URIs**.
+   - Add `https://<your-web-project>.vercel.app` to **Authorized JavaScript origins**.
