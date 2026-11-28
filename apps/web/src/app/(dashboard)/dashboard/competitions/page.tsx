@@ -480,12 +480,20 @@ export default function CompetitionsPage() {
         <div className="p-12 rounded-[12px] border border-dashed border-border-primary text-center">
           <Trophy className="w-6 h-6 text-text-muted mx-auto mb-3" />
           <p className="text-sm text-text-primary font-medium mb-1">No competitions tracked yet</p>
-          <p className="text-xs text-text-muted mb-4">
-            Track hackathons, link projects with permission inheritance, and freeze submission snapshots.
-          </p>
-          <Button size="sm" variant="secondary" onClick={() => setShowCreate(true)}>
-            Add first competition
-          </Button>
+          {["owner", "admin"].includes(activeWorkspace?.my_role || "") ? (
+            <>
+              <p className="text-xs text-text-muted mb-4">
+                Track hackathons, link projects with permission inheritance, and freeze submission snapshots.
+              </p>
+              <Button size="sm" variant="secondary" onClick={() => setShowCreate(true)}>
+                Add first competition
+              </Button>
+            </>
+          ) : (
+            <p className="text-xs text-text-muted">
+              No competitions have been shared with you yet. Ask your workspace owner to grant you access.
+            </p>
+          )}
         </div>
       ) : (
         <div className="border border-border-primary rounded-[12px] bg-surface-primary overflow-x-auto">

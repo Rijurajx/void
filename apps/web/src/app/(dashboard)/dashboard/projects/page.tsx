@@ -241,12 +241,20 @@ export default function ProjectsPage() {
         <div className="p-12 rounded-[12px] border border-dashed border-border-primary text-center">
           <FolderKanban className="w-6 h-6 text-text-muted mx-auto mb-3" />
           <p className="text-sm text-text-primary font-medium mb-1">No projects yet</p>
-          <p className="text-xs text-text-muted mb-4">
-            Create your first project to organize tasks, milestones, and specifications.
-          </p>
-          <Button size="sm" variant="secondary" onClick={() => setShowCreate(true)}>
-            Create project
-          </Button>
+          {["owner", "admin"].includes(activeWorkspace?.my_role || "") ? (
+            <>
+              <p className="text-xs text-text-muted mb-4">
+                Create your first project to organize tasks, milestones, and specifications.
+              </p>
+              <Button size="sm" variant="secondary" onClick={() => setShowCreate(true)}>
+                Create project
+              </Button>
+            </>
+          ) : (
+            <p className="text-xs text-text-muted">
+              No projects have been shared with you yet. Ask your workspace owner to grant you access.
+            </p>
+          )}
         </div>
       ) : (
         <div className="border border-border-primary rounded-[12px] bg-surface-primary overflow-x-auto">
