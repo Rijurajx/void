@@ -32,14 +32,20 @@ class CompetitionUpdate(BaseModel):
     organizer: Optional[str] = None
     short_description: Optional[str] = None
     official_website: Optional[str] = None
+    registration_url: Optional[str] = None
+    submission_url: Optional[str] = None
     status: Optional[str] = None
     format: Optional[str] = None
     location: Optional[str] = None
     submission_deadline: Optional[datetime] = None
     registration_deadline: Optional[datetime] = None
+    competition_start_at: Optional[datetime] = None
+    competition_end_at: Optional[datetime] = None
     prize_pool: Optional[str] = None
     rules_summary: Optional[str] = None
     judging_criteria: Optional[str] = None
+    team_size_min: Optional[int] = Field(default=None, ge=1)
+    team_size_max: Optional[int] = Field(default=None, ge=1)
 
 
 class TrackCreate(BaseModel):

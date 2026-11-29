@@ -18,12 +18,14 @@ import {
   Pencil,
   Share2,
   Save,
+  Braces,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ConfirmDeleteModal } from "@/components/ui/confirm-delete-modal";
 import { ShareBriefModal } from "@/components/share/share-brief-modal";
 import { HackathonBriefView } from "@/components/brief/brief-views";
+import { CompetitionJsonPayload, JsonPopulateModal } from "@/components/import/json-populate-modal";
 import { MarkdownEditor } from "@/components/ui/markdown-editor";
 import { WaveformLoader } from "@/components/ui/waveform-loader";
 import { DateTimePicker } from "@/components/ui/date-time-picker";
@@ -131,6 +133,9 @@ export default function CompetitionDetailPage() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<"view" | "edit">("view");
   const [shareOpen, setShareOpen] = useState(false);
+  const [jsonOpen, setJsonOpen] = useState(false);
+  const [pendingTracks, setPendingTracks] = useState<Array<{ name: string; description?: string; prize_details?: string }>>([]);
+  const [pendingRounds, setPendingRounds] = useState<Array<{ name: string; round_order?: number; deadline?: string; deliverables?: string }>>([]);
 
   // Editable brief fields
   const [editOrganizer, setEditOrganizer] = useState("");
@@ -142,6 +147,14 @@ export default function CompetitionDetailPage() {
   const [editShortDesc, setEditShortDesc] = useState("");
   const [editRules, setEditRules] = useState("");
   const [editJudging, setEditJudging] = useState("");
+  const [editDeadline, setEditDeadline] = useState("");
+  const [editRegDeadline, setEditRegDeadline] = useState("");
+  const [editStartAt, setEditStartAt] = useState("");
+  const [editEndAt, setEditEndAt] = useState("");
+  const [editStatus, setEditStatus] = useState("discovered");
+  const [editFormat, setEditFormat] = useState("online");
+  const [editTeamMin, setEditTeamMin] = useState<number | undefined>(undefined);
+  const [editTeamMax, setEditTeamMax] = useState<number | undefined>(undefined);
   const [savingBrief, setSavingBrief] = useState(false);
 
   const [comp, setComp] = useState<CompetitionDetail | null>(null);
@@ -185,6 +198,11 @@ export default function CompetitionDetailPage() {
         setEditShortDesc(c.short_description || "");
         setEditRules(c.rules_summary || "");
         setEditJudging(c.judging_criteria || "");
+        setEditDeadline(c.submission_deadline || "");
+        setEditStatus(c.status || "discovered");
+        setEditFormat(c.format || "online");
+        setEditTeamMin(c.team_size_min);
+        setEditTeamMax(c.team_size_max);
       }
       if (projRes.success && projRes.data) setAllProjects(projRes.data);
       if (cmRes.success && cmRes.data) setCompMembers(cmRes.data);
@@ -363,8 +381,34 @@ export default function CompetitionDetailPage() {
           short_description: editShortDesc || null,
           rules_summary: editRules || null,
           judging_criteria: editJudging || null,
+          submission_deadline: editDeadline || null,
+          registration_deadline: editRegDeadline || null,
+          competition_start_at: editStartAt || null,
+          competition_end_at: editEndAt || null,
+          status: editStatus || undefined,
+          format: editFormat || undefined,
+          team_size_min: editTeamMin,
+          team_size_max: editTeamMax,
         }),
       });
+      if (pendingTracks.length > 0 || pendingRounds.length > 0) {
+        await Promise.all([
+          ...pendingTracks.map((t) =>
+            ApiClient.request(`/competitions/${comp.id}/tracks?workspace_id=${activeWorkspace.id}`, {
+              method: "POST",
+              body: JSON.stringify(t),
+            })
+          ),
+          ...pendingRounds.map((r, idx) =>
+            ApiClient.request(`/competitions/${comp.id}/rounds?workspace_id=${activeWorkspace.id}`, {
+              method: "POST",
+              body: JSON.stringify({ ...r, round_order: r.round_order || idx + 1 }),
+            })
+          ),
+        ]);
+        setPendingTracks([]);
+        setPendingRounds([]);
+      }
       await loadAll();
       setViewMode("view");
     } finally {
@@ -466,7 +510,17 @@ export default function CompetitionDetailPage() {
           </button>
 
           {canEditComp && (
-            <div className="inline-flex items-center rounded-[6px] border border-border-primary bg-surface-secondary p-0.5 font-mono text-[11px]">
+            <>
+              <button
+                type="button"
+                onClick={() => setJsonOpen(true)}
+                title="Populate or overwrite from JSON"
+                className="h-8 px-2.5 rounded-[6px] border border-border-primary bg-surface-secondary text-text-secondary hover:text-text-primary inline-flex items-center gap-1.5 font-mono text-[11px] transition-colors"
+              >
+                <Braces className="w-3.5 h-3.5" />
+                <span>JSON</span>
+              </button>
+              <div className="inline-flex items-center rounded-[6px] border border-border-primary bg-surface-secondary p-0.5 font-mono text-[11px]">
               <button
                 type="button"
                 onClick={() => setViewMode("view")}
@@ -492,6 +546,7 @@ export default function CompetitionDetailPage() {
                 <span>Edit</span>
               </button>
             </div>
+            </>
           )}
 
           {canDeleteComp && (
@@ -561,6 +616,26 @@ export default function CompetitionDetailPage() {
                 <label className="text-[11px] text-text-muted block mb-1">Submission Portal URL</label>
                 <Input value={editSubUrl} onChange={(e) => setEditSubUrl(e.target.value)} placeholder="https://devpost.com/..." />
               </div>
+              <div>
+                <label className="text-[11px] text-text-muted block mb-1">Submission Deadline</label>
+                <DateTimePicker
+                  value={editDeadline}
+                  onChange={setEditDeadline}
+                  placeholder="Set submission deadline"
+                />
+              </div>
+              <div>
+                <label className="text-[11px] text-text-muted block mb-1">Format</label>
+                <select
+                  value={editFormat}
+                  onChange={(e) => setEditFormat(e.target.value)}
+                  className="w-full h-8 rounded-[6px] bg-surface-secondary border border-border-primary px-2.5 text-xs capitalize text-text-primary"
+                >
+                  <option value="online">Online</option>
+                  <option value="offline">Offline</option>
+                  <option value="hybrid">Hybrid</option>
+                </select>
+              </div>
             </div>
             <div>
               <label className="text-[11px] font-mono uppercase tracking-wider text-text-muted block mb-1.5">
@@ -599,6 +674,36 @@ export default function CompetitionDetailPage() {
           onClose={() => setShareOpen(false)}
         />
       )}
+
+      <JsonPopulateModal<CompetitionJsonPayload>
+        open={jsonOpen}
+        entityType="competition"
+        mode="populate"
+        onClose={() => setJsonOpen(false)}
+        onApply={(data) => {
+          if (data.organizer !== undefined) setEditOrganizer(data.organizer || "");
+          if (data.prize_pool !== undefined) setEditPrizePool(data.prize_pool || "");
+          if (data.location !== undefined) setEditLocation(data.location || "");
+          if (data.official_website !== undefined) setEditWebsite(data.official_website || "");
+          if (data.registration_url !== undefined) setEditRegUrl(data.registration_url || "");
+          if (data.submission_url !== undefined) setEditSubUrl(data.submission_url || "");
+          if (data.short_description !== undefined) setEditShortDesc(data.short_description || "");
+          if (data.rules_summary !== undefined) setEditRules(data.rules_summary || "");
+          if (data.judging_criteria !== undefined) setEditJudging(data.judging_criteria || "");
+          if (data.submission_deadline !== undefined) setEditDeadline(data.submission_deadline || "");
+          if (data.registration_deadline !== undefined) setEditRegDeadline(data.registration_deadline || "");
+          if (data.competition_start_at !== undefined) setEditStartAt(data.competition_start_at || "");
+          if (data.competition_end_at !== undefined) setEditEndAt(data.competition_end_at || "");
+          if (data.status) setEditStatus(data.status);
+          if (data.format) setEditFormat(data.format);
+          if (data.team_size_min !== undefined) setEditTeamMin(data.team_size_min);
+          if (data.team_size_max !== undefined) setEditTeamMax(data.team_size_max);
+          if (Array.isArray(data.tracks)) setPendingTracks(data.tracks.filter((t) => t?.name?.trim()));
+          if (Array.isArray(data.rounds)) setPendingRounds(data.rounds.filter((r) => r?.name?.trim()));
+          setViewMode("edit");
+          setJsonOpen(false);
+        }}
+      />
 
       {/* Linked Projects & Permission Inheritance */}
       <div className="p-5 rounded-[12px] border border-border-primary bg-surface-primary shadow-specular-top space-y-4">

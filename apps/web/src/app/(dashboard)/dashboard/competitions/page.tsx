@@ -2,12 +2,14 @@
 
 import React, { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
-import { Trophy, Plus, ArrowUpRight, Clock, Link2, Sparkles, Check, X, Trash2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Trophy, Plus, ArrowUpRight, Clock, Link2, Sparkles, Check, X, Trash2, Braces } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { WaveformLoader } from "@/components/ui/waveform-loader";
 import { DateTimePicker } from "@/components/ui/date-time-picker";
 import { ConfirmDeleteModal } from "@/components/ui/confirm-delete-modal";
+import { CompetitionJsonPayload, JsonPopulateModal } from "@/components/import/json-populate-modal";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { ApiClient } from "@/lib/api";
 import { getDeadlineUrgency } from "@/lib/deadlines";
@@ -58,12 +60,16 @@ interface StagedProposal {
 }
 
 export default function CompetitionsPage() {
+  const router = useRouter();
   const { activeWorkspace } = useWorkspace();
   const [competitions, setCompetitions] = useState<CompetitionItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [deleteTarget, setDeleteTarget] = useState<CompetitionItem | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [jsonOpen, setJsonOpen] = useState(false);
+  const [jsonSaving, setJsonSaving] = useState(false);
+  const [jsonError, setJsonError] = useState<string | null>(null);
   const canDelete = ["owner", "co_owner", "admin"].includes(activeWorkspace?.my_role || "");
   const [showCreate, setShowCreate] = useState(false);
 
@@ -237,7 +243,19 @@ export default function CompetitionsPage() {
           </p>
         </div>
         {["owner", "co_owner", "admin"].includes(activeWorkspace?.my_role || "") && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                setJsonError(null);
+                setJsonOpen(true);
+              }}
+              className="gap-1.5"
+            >
+              <Braces className="w-3.5 h-3.5" />
+              <span>Import JSON</span>
+            </Button>
             <Button
               size="sm"
               variant="secondary"
@@ -609,6 +627,84 @@ export default function CompetitionsPage() {
             await fetchCompetitions();
           } finally {
             setDeleting(false);
+          }
+        }}
+      />
+
+      <JsonPopulateModal<CompetitionJsonPayload>
+        open={jsonOpen}
+        entityType="competition"
+        mode="create"
+        loading={jsonSaving}
+        externalError={jsonError}
+        onClose={() => setJsonOpen(false)}
+        onApply={async (data) => {
+          if (!activeWorkspace) return;
+          setJsonSaving(true);
+          setJsonError(null);
+          try {
+            const res = await ApiClient.request<CompetitionItem>(
+              `/competitions?workspace_id=${activeWorkspace.id}`,
+              {
+                method: "POST",
+                body: JSON.stringify({
+                  name: data.name.trim(),
+                  slug: (data.slug && toSlug(data.slug)) || `${toSlug(data.name)}-${Date.now().toString(36).slice(-4)}`,
+                  organizer: data.organizer || null,
+                  short_description: data.short_description || null,
+                  official_website: data.official_website || null,
+                  registration_url: data.registration_url || null,
+                  submission_url: data.submission_url || null,
+                  status: data.status || "discovered",
+                  format: data.format || "online",
+                  location: data.location || null,
+                  prize_pool: data.prize_pool || null,
+                  rules_summary: data.rules_summary || null,
+                  judging_criteria: data.judging_criteria || null,
+                  team_size_min: data.team_size_min || 1,
+                  team_size_max: data.team_size_max || 4,
+                  registration_deadline: data.registration_deadline || null,
+                  competition_start_at: data.competition_start_at || null,
+                  competition_end_at: data.competition_end_at || null,
+                  submission_deadline: data.submission_deadline || null,
+                }),
+              }
+            );
+            if (!res.success || !res.data) {
+              setJsonError(res.error?.message || "Failed to create hackathon from JSON.");
+              return;
+            }
+            const compId = res.data.id;
+            const trackCalls = (data.tracks || [])
+              .filter((t) => t?.name?.trim())
+              .map((t) =>
+                ApiClient.request(`/competitions/${compId}/tracks?workspace_id=${activeWorkspace.id}`, {
+                  method: "POST",
+                  body: JSON.stringify({
+                    name: t.name.trim(),
+                    description: t.description || null,
+                    prize_details: t.prize_details || null,
+                  }),
+                })
+              );
+            const roundCalls = (data.rounds || [])
+              .filter((r) => r?.name?.trim())
+              .map((r, idx) =>
+                ApiClient.request(`/competitions/${compId}/rounds?workspace_id=${activeWorkspace.id}`, {
+                  method: "POST",
+                  body: JSON.stringify({
+                    name: r.name.trim(),
+                    round_order: r.round_order || idx + 1,
+                    deadline: r.deadline || null,
+                    deliverables: r.deliverables || null,
+                  }),
+                })
+              );
+            await Promise.all([...trackCalls, ...roundCalls]);
+            setJsonOpen(false);
+            router.push(`/dashboard/competitions/${compId}`);
+          } finally {
+            setJsonSaving(false);
           }
         }}
       />

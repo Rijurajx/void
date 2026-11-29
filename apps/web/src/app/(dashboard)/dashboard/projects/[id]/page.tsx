@@ -23,12 +23,14 @@ import {
   Eye,
   Pencil,
   Share2,
+  Braces,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ConfirmDeleteModal } from "@/components/ui/confirm-delete-modal";
 import { ShareBriefModal } from "@/components/share/share-brief-modal";
 import { ProjectBriefView } from "@/components/brief/brief-views";
+import { JsonPopulateModal, ProjectJsonPayload } from "@/components/import/json-populate-modal";
 import { WaveformLoader } from "@/components/ui/waveform-loader";
 import { MarkdownEditor } from "@/components/ui/markdown-editor";
 import { StickyNotesBoard } from "@/components/sticky-notes/sticky-notes-board";
@@ -154,6 +156,7 @@ export default function ProjectDetailPage() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<"view" | "edit">("view");
   const [shareOpen, setShareOpen] = useState(false);
+  const [jsonOpen, setJsonOpen] = useState(false);
 
   const [project, setProject] = useState<ProjectDetail | null>(null);
   const [progress, setProgress] = useState<ProgressData | null>(null);
@@ -458,7 +461,17 @@ export default function ProjectDetailPage() {
             </button>
 
             {canEditProjectMeta && (
-              <div className="inline-flex items-center rounded-[6px] border border-border-primary bg-surface-secondary p-0.5">
+              <>
+                <button
+                  type="button"
+                  onClick={() => setJsonOpen(true)}
+                  title="Populate or overwrite from JSON"
+                  className="h-8 px-2.5 rounded-[6px] border border-border-primary bg-surface-secondary text-text-secondary hover:text-text-primary inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <Braces className="w-3.5 h-3.5" />
+                  <span>JSON</span>
+                </button>
+                <div className="inline-flex items-center rounded-[6px] border border-border-primary bg-surface-secondary p-0.5">
                 <button
                   type="button"
                   onClick={() => setViewMode("view")}
@@ -484,6 +497,7 @@ export default function ProjectDetailPage() {
                   <span>Edit</span>
                 </button>
               </div>
+              </>
             )}
 
             {canDeleteProject && (
@@ -894,6 +908,50 @@ export default function ProjectDetailPage() {
             onClose={() => setShareOpen(false)}
           />
         )}
+
+        <JsonPopulateModal<ProjectJsonPayload>
+          open={jsonOpen}
+          entityType="project"
+          mode="populate"
+          onClose={() => setJsonOpen(false)}
+          onApply={(data) => {
+            if (data.short_description !== undefined) setEditDesc(data.short_description || "");
+            if (data.purpose !== undefined) setEditPurpose(data.purpose || "");
+            if (data.readme_markdown !== undefined) setEditReadme(data.readme_markdown || "");
+            if (data.demo_video_url !== undefined) setEditDemoVideoUrl(data.demo_video_url || "");
+            if (data.pitch_deck_url !== undefined) setEditPitchDeckUrl(data.pitch_deck_url || "");
+            if (data.figma_url !== undefined) setEditFigmaUrl(data.figma_url || "");
+            if (Array.isArray(data.github_links)) {
+              setEditGithubLinks(
+                data.github_links.map((l) => ({ label: l.label || "", url: l.url || "" }))
+              );
+            }
+            if (Array.isArray(data.deployment_links)) {
+              setEditDeploymentLinks(
+                data.deployment_links.map((l) => ({ label: l.label || "", url: l.url || "" }))
+              );
+            }
+            if (Array.isArray(data.docs_links)) {
+              setEditDocsLinks(
+                data.docs_links.map((l) => ({ label: l.label || "", url: l.url || "" }))
+              );
+            }
+            if (Array.isArray(data.tech_stack_categories)) {
+              setEditTechCategories(
+                data.tech_stack_categories.map((c) => ({
+                  name: c.name || "",
+                  tags: Array.isArray(c.tags) ? c.tags : [],
+                }))
+              );
+            }
+            if (data.start_date !== undefined) setEditStartDate(data.start_date || "");
+            if (data.target_date !== undefined) setEditTargetDate(data.target_date || "");
+            if (data.priority) setEditPriority(data.priority);
+            if (data.status) setEditStatus(data.status);
+            setViewMode("edit");
+            setJsonOpen(false);
+          }}
+        />
 
         {/* Quick Links & Categorized Tech Stack Bar (shown in Edit mode as live preview) */}
         {viewMode === "edit" && canEditProjectMeta && (() => {

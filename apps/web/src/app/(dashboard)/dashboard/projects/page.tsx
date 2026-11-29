@@ -2,12 +2,14 @@
 
 import React, { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
-import { FolderKanban, Plus, ArrowUpRight, Trash2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { FolderKanban, Plus, ArrowUpRight, Trash2, Braces } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { WaveformLoader } from "@/components/ui/waveform-loader";
 import { MarkdownEditor } from "@/components/ui/markdown-editor";
 import { ConfirmDeleteModal } from "@/components/ui/confirm-delete-modal";
+import { JsonPopulateModal, ProjectJsonPayload } from "@/components/import/json-populate-modal";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { ApiClient } from "@/lib/api";
 
@@ -31,6 +33,7 @@ function toSlug(v: string) {
 }
 
 export default function ProjectsPage() {
+  const router = useRouter();
   const { activeWorkspace } = useWorkspace();
   const [projects, setProjects] = useState<ProjectItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -49,6 +52,9 @@ export default function ProjectsPage() {
   const [deleteTarget, setDeleteTarget] = useState<ProjectItem | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [jsonOpen, setJsonOpen] = useState(false);
+  const [jsonSaving, setJsonSaving] = useState(false);
+  const [jsonError, setJsonError] = useState<string | null>(null);
 
   const canDelete = ["owner", "co_owner", "admin"].includes(activeWorkspace?.my_role || "");
 
@@ -125,10 +131,24 @@ export default function ProjectsPage() {
           </p>
         </div>
         {["owner", "co_owner", "admin"].includes(activeWorkspace?.my_role || "") && (
-          <Button size="sm" onClick={() => setShowCreate((v) => !v)} className="gap-1.5">
-            <Plus className="w-3.5 h-3.5" />
-            <span>{showCreate ? "Cancel" : "New Project"}</span>
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                setJsonError(null);
+                setJsonOpen(true);
+              }}
+              className="gap-1.5"
+            >
+              <Braces className="w-3.5 h-3.5" />
+              <span>Import JSON</span>
+            </Button>
+            <Button size="sm" onClick={() => setShowCreate((v) => !v)} className="gap-1.5">
+              <Plus className="w-3.5 h-3.5" />
+              <span>{showCreate ? "Cancel" : "New Project"}</span>
+            </Button>
+          </div>
         )}
       </div>
 
@@ -352,6 +372,65 @@ export default function ProjectsPage() {
             await fetchProjects();
           } finally {
             setDeleting(false);
+          }
+        }}
+      />
+
+      <JsonPopulateModal<ProjectJsonPayload>
+        open={jsonOpen}
+        entityType="project"
+        mode="create"
+        loading={jsonSaving}
+        externalError={jsonError}
+        onClose={() => setJsonOpen(false)}
+        onApply={async (data) => {
+          if (!activeWorkspace) return;
+          setJsonSaving(true);
+          setJsonError(null);
+          try {
+            const ghLinks = (data.github_links || []).filter((l) => l?.url?.trim());
+            const depLinks = (data.deployment_links || []).filter((l) => l?.url?.trim());
+            const docLinks = (data.docs_links || []).filter((l) => l?.url?.trim());
+            const techCats = (data.tech_stack_categories || []).filter((c) => c?.name?.trim());
+            const flattenedStack = techCats.flatMap((c) => c.tags || []).join(", ");
+
+            const res = await ApiClient.request<ProjectItem>(
+              `/projects?workspace_id=${activeWorkspace.id}`,
+              {
+                method: "POST",
+                body: JSON.stringify({
+                  name: data.name.trim(),
+                  slug: (data.slug && toSlug(data.slug)) || `${toSlug(data.name)}-${Date.now().toString(36).slice(-4)}`,
+                  short_description: data.short_description || null,
+                  purpose: data.purpose || null,
+                  readme_markdown: data.readme_markdown || null,
+                  github_url: ghLinks[0]?.url || null,
+                  deployment_url: depLinks[0]?.url || null,
+                  docs_url: docLinks[0]?.url || null,
+                  demo_video_url: data.demo_video_url || null,
+                  pitch_deck_url: data.pitch_deck_url || null,
+                  figma_url: data.figma_url || null,
+                  tech_stack: flattenedStack || null,
+                  priority: data.priority || "medium",
+                  start_date: data.start_date || null,
+                  target_date: data.target_date || null,
+                  custom_field_values: {
+                    github_links: ghLinks,
+                    deployment_links: depLinks,
+                    docs_links: docLinks,
+                    tech_stack_categories: techCats,
+                  },
+                }),
+              }
+            );
+            if (!res.success || !res.data) {
+              setJsonError(res.error?.message || "Failed to create project from JSON.");
+              return;
+            }
+            setJsonOpen(false);
+            router.push(`/dashboard/projects/${res.data.id}`);
+          } finally {
+            setJsonSaving(false);
           }
         }}
       />
