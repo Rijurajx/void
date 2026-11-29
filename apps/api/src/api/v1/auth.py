@@ -1,15 +1,17 @@
 import uuid
 from datetime import timedelta
-from typing import Annotated
+from typing import Annotated, List, Optional
 from urllib.parse import urlencode
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import RedirectResponse
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
-from src.core.database import get_db
+from src.core.database import engine, get_db
 from src.api.deps import get_auth_service, get_current_user
 from src.models.user import User, AuthIdentity
+from src.models.user_preference import UserPreference
 from src.schemas.user import UserResponse, UserProfileUpdate
 from src.services.auth_service import AuthService
 from src.schemas.common import ResponseEnvelope
@@ -251,3 +253,82 @@ async def update_me(
 
     await db.flush()
     return ResponseEnvelope(data=await _build_user_response(current_user, db))
+
+
+class LlmLinkItem(BaseModel):
+    id: str = Field(min_length=1, max_length=64)
+    label: str = Field(min_length=1, max_length=60)
+    url: str = Field(min_length=4, max_length=500)
+
+
+class LlmLinksPayload(BaseModel):
+    links: List[LlmLinkItem] = Field(default_factory=list, max_length=5)
+    last_used_id: Optional[str] = Field(default=None, max_length=64)
+
+
+_user_prefs_ensured = False
+
+
+async def _ensure_user_prefs_table() -> None:
+    global _user_prefs_ensured
+    if _user_prefs_ensured:
+        return
+    async with engine.begin() as conn:
+        await conn.run_sync(lambda c: UserPreference.__table__.create(c, checkfirst=True))
+    _user_prefs_ensured = True
+
+
+@router.get("/me/llm-links", response_model=ResponseEnvelope[LlmLinksPayload])
+async def get_my_llm_links(
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Return the authenticated user's private saved LLM links (max 5)."""
+    await _ensure_user_prefs_table()
+    pref = await db.get(UserPreference, current_user.id)
+    if not pref:
+        return ResponseEnvelope(data=LlmLinksPayload(links=[], last_used_id=None))
+    return ResponseEnvelope(
+        data=LlmLinksPayload(
+            links=[LlmLinkItem(**item) for item in (pref.llm_links or [])[:5]],
+            last_used_id=pref.last_llm_link_id,
+        )
+    )
+
+
+@router.put("/me/llm-links", response_model=ResponseEnvelope[LlmLinksPayload])
+async def update_my_llm_links(
+    payload: LlmLinksPayload,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Save the authenticated user's private LLM links (max 5) and last-used link ID."""
+    await _ensure_user_prefs_table()
+    cleaned: List[dict] = []
+    for item in payload.links[:5]:
+        url = item.url.strip()
+        if not (url.startswith("http://") or url.startswith("https://")):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Each LLM link URL must start with http:// or https://",
+            )
+        cleaned.append({"id": item.id.strip(), "label": item.label.strip(), "url": url})
+
+    pref = await db.get(UserPreference, current_user.id)
+    if not pref:
+        pref = UserPreference(
+            user_id=current_user.id,
+            llm_links=cleaned,
+            last_llm_link_id=payload.last_used_id,
+        )
+        db.add(pref)
+    else:
+        pref.llm_links = cleaned
+        pref.last_llm_link_id = payload.last_used_id
+    await db.flush()
+    return ResponseEnvelope(
+        data=LlmLinksPayload(
+            links=[LlmLinkItem(**item) for item in cleaned],
+            last_used_id=pref.last_llm_link_id,
+        )
+    )

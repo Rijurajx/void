@@ -1,8 +1,32 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { Braces, Check, Copy, Sparkles, X } from "lucide-react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Braces,
+  Check,
+  ChevronDown,
+  Copy,
+  ExternalLink,
+  Pencil,
+  Plus,
+  Sparkles,
+  Trash2,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { ApiClient } from "@/lib/api";
+
+interface UserLlmLink {
+  id: string;
+  label: string;
+  url: string;
+}
+
+interface LlmLinksResponse {
+  links: UserLlmLink[];
+  last_used_id?: string | null;
+}
 
 export interface ProjectJsonPayload {
   name: string;
@@ -169,12 +193,51 @@ export function JsonPopulateModal<T extends { name?: string }>({
   const [parseError, setParseError] = useState<string | null>(null);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
 
+  // Strictly per-user private LLM links (max 5)
+  const [llmLinks, setLlmLinks] = useState<UserLlmLink[]>([]);
+  const [lastUsedId, setLastUsedId] = useState<string | null>(null);
+  const [llmMenuOpen, setLlmMenuOpen] = useState(false);
+  const [newLlmLabel, setNewLlmLabel] = useState("");
+  const [newLlmUrl, setNewLlmUrl] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editLabel, setEditLabel] = useState("");
+  const [editUrl, setEditUrl] = useState("");
+  const [llmError, setLlmError] = useState<string | null>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+
+  const loadLlmLinks = useCallback(async () => {
+    try {
+      const res = await ApiClient.request<LlmLinksResponse>("/auth/me/llm-links");
+      if (res.success && res.data) {
+        setLlmLinks(res.data.links || []);
+        setLastUsedId(res.data.last_used_id || null);
+      }
+    } catch {
+      // Ignore transient load error
+    }
+  }, []);
+
+  const persistLlmLinks = async (nextLinks: UserLlmLink[], nextLastId: string | null) => {
+    setLlmLinks(nextLinks);
+    setLastUsedId(nextLastId);
+    setLlmError(null);
+    const res = await ApiClient.request<LlmLinksResponse>("/auth/me/llm-links", {
+      method: "PUT",
+      body: JSON.stringify({ links: nextLinks, last_used_id: nextLastId }),
+    });
+    if (!res.success) {
+      setLlmError(res.error?.message || "Failed to save LLM link.");
+    }
+  };
+
   useEffect(() => {
     if (!open) {
       setEntered(false);
+      setLlmMenuOpen(false);
       return;
     }
     setParseError(null);
+    loadLlmLinks();
     const raf = requestAnimationFrame(() => setEntered(true));
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !loading) onClose();
@@ -184,7 +247,18 @@ export function JsonPopulateModal<T extends { name?: string }>({
       cancelAnimationFrame(raf);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [open, loading, onClose]);
+  }, [open, loading, onClose, loadLlmLinks]);
+
+  useEffect(() => {
+    if (!llmMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+        setLlmMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, [llmMenuOpen]);
 
   if (!open) return null;
 
@@ -195,6 +269,67 @@ export function JsonPopulateModal<T extends { name?: string }>({
     await navigator.clipboard.writeText(buildLlmPrompt(entityType));
     setCopiedPrompt(true);
     setTimeout(() => setCopiedPrompt(false), 2500);
+  };
+
+  const activeLlmLink =
+    llmLinks.find((l) => l.id === lastUsedId) || llmLinks[0] || null;
+
+  const handleCopyAndGo = async (link: UserLlmLink | null) => {
+    if (!link) {
+      setLlmMenuOpen(true);
+      return;
+    }
+    await navigator.clipboard.writeText(buildLlmPrompt(entityType));
+    setCopiedPrompt(true);
+    setTimeout(() => setCopiedPrompt(false), 2500);
+    window.open(link.url, "_blank", "noopener,noreferrer");
+    setLlmMenuOpen(false);
+    if (link.id !== lastUsedId) {
+      await persistLlmLinks(llmLinks, link.id);
+    }
+  };
+
+  const handleAddLlmLink = async () => {
+    if (llmLinks.length >= 5) return;
+    const labelVal = newLlmLabel.trim();
+    const urlVal = newLlmUrl.trim();
+    if (!labelVal || !urlVal) {
+      setLlmError("Enter both a name and a URL.");
+      return;
+    }
+    if (!/^https?:\/\//i.test(urlVal)) {
+      setLlmError("URL must start with https:// or http://");
+      return;
+    }
+    const newItem: UserLlmLink = {
+      id: `llm-${Date.now().toString(36)}`,
+      label: labelVal,
+      url: urlVal,
+    };
+    const next = [...llmLinks, newItem];
+    setNewLlmLabel("");
+    setNewLlmUrl("");
+    await persistLlmLinks(next, newItem.id);
+  };
+
+  const handleSaveEditLlm = async (id: string) => {
+    const labelVal = editLabel.trim();
+    const urlVal = editUrl.trim();
+    if (!labelVal || !/^https?:\/\//i.test(urlVal)) {
+      setLlmError("Enter a valid name and https:// URL.");
+      return;
+    }
+    const next = llmLinks.map((l) =>
+      l.id === id ? { ...l, label: labelVal, url: urlVal } : l
+    );
+    setEditingId(null);
+    await persistLlmLinks(next, lastUsedId);
+  };
+
+  const handleDeleteLlm = async (id: string) => {
+    const next = llmLinks.filter((l) => l.id !== id);
+    const nextLast = lastUsedId === id ? next[0]?.id || null : lastUsedId;
+    await persistLlmLinks(next, nextLast);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -285,7 +420,7 @@ export function JsonPopulateModal<T extends { name?: string }>({
                 Need an LLM to format your links? Copy the prompt with schema &amp; instructions:
               </span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <Button
                 type="button"
                 size="sm"
@@ -309,6 +444,185 @@ export function JsonPopulateModal<T extends { name?: string }>({
                 {copiedPrompt ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                 <span>{copiedPrompt ? "Prompt Copied!" : "Copy LLM Prompt"}</span>
               </Button>
+
+              {/* Copy & Go Split-Button Dropdown (Strictly Private Per-User) */}
+              <div className="relative" ref={dropdownRef}>
+                <div className="inline-flex items-center rounded-[6px] border border-border-primary bg-surface-primary overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => handleCopyAndGo(activeLlmLink)}
+                    title={
+                      activeLlmLink
+                        ? `Copy prompt & open ${activeLlmLink.label}`
+                        : "Add a personal LLM link first"
+                    }
+                    className="h-8 px-2.5 inline-flex items-center gap-1.5 text-[11px] font-medium text-text-primary hover:bg-surface-hover transition-colors"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5 text-text-secondary" />
+                    <span>
+                      Copy &amp; Go{activeLlmLink ? ` · ${activeLlmLink.label}` : ""}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLlmMenuOpen((v) => !v)}
+                    aria-label="Manage personal LLM links"
+                    className="h-8 px-1.5 border-l border-border-primary text-text-muted hover:text-text-primary hover:bg-surface-hover transition-colors"
+                  >
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                {llmMenuOpen && (
+                  <div className="absolute right-0 mt-1.5 w-80 rounded-[10px] border border-border-primary bg-surface-elevated shadow-2xl p-3 z-50 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-mono uppercase tracking-wider text-text-muted">
+                        My LLM Links ({llmLinks.length}/5)
+                      </span>
+                      <span className="text-[10px] font-mono text-text-muted">
+                        Private to you
+                      </span>
+                    </div>
+
+                    {llmError && (
+                      <div className="p-2 rounded bg-semantic-danger/10 border border-semantic-danger/30 text-[11px] text-semantic-danger">
+                        {llmError}
+                      </div>
+                    )}
+
+                    {llmLinks.length === 0 ? (
+                      <p className="text-[11px] text-text-muted py-1">
+                        No LLM links saved yet. Add ChatGPT, Claude, Gemini, etc. below.
+                      </p>
+                    ) : (
+                      <div className="space-y-1.5 max-h-56 overflow-y-auto">
+                        {llmLinks.map((link) =>
+                          editingId === link.id ? (
+                            <div
+                              key={link.id}
+                              className="p-2 rounded-[6px] border border-border-primary bg-surface-primary space-y-1.5"
+                            >
+                              <Input
+                                value={editLabel}
+                                onChange={(e) => setEditLabel(e.target.value)}
+                                placeholder="Label (e.g. ChatGPT)"
+                                className="h-7 text-xs"
+                              />
+                              <Input
+                                value={editUrl}
+                                onChange={(e) => setEditUrl(e.target.value)}
+                                placeholder="https://chatgpt.com"
+                                className="h-7 text-xs"
+                              />
+                              <div className="flex justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingId(null)}
+                                  className="px-2 py-0.5 text-[11px] text-text-muted hover:text-text-primary"
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleSaveEditLlm(link.id)}
+                                  className="px-2 py-0.5 rounded bg-surface-secondary border border-border-primary text-[11px] text-text-primary"
+                                >
+                                  Save
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <div
+                              key={link.id}
+                              className="flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-[6px] border border-border-subtle bg-surface-primary hover:bg-surface-hover transition-colors"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => handleCopyAndGo(link)}
+                                className="flex-1 min-w-0 text-left flex items-center gap-1.5"
+                              >
+                                <Check
+                                  className={`w-3 h-3 shrink-0 ${
+                                    activeLlmLink?.id === link.id
+                                      ? "text-semantic-success"
+                                      : "text-transparent"
+                                  }`}
+                                />
+                                <div className="min-w-0">
+                                  <div className="text-xs font-medium text-text-primary truncate">
+                                    {link.label}
+                                  </div>
+                                  <div className="text-[10px] font-mono text-text-muted truncate">
+                                    {link.url}
+                                  </div>
+                                </div>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingId(link.id);
+                                  setEditLabel(link.label);
+                                  setEditUrl(link.url);
+                                }}
+                                title="Edit link"
+                                className="p-1 text-text-muted hover:text-text-primary"
+                              >
+                                <Pencil className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteLlm(link.id)}
+                                title="Delete link"
+                                className="p-1 text-text-muted hover:text-semantic-danger"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            </div>
+                          )
+                        )}
+                      </div>
+                    )}
+
+                    {llmLinks.length < 5 && (
+                      <div className="pt-2 border-t border-border-subtle space-y-1.5">
+                        <div className="text-[10px] font-mono uppercase tracking-wider text-text-muted">
+                          Add LLM Link
+                        </div>
+                        <Input
+                          value={newLlmLabel}
+                          onChange={(e) => setNewLlmLabel(e.target.value)}
+                          placeholder="Name (e.g. ChatGPT, Claude)"
+                          className="h-7 text-xs"
+                        />
+                        <div className="flex items-center gap-1.5">
+                          <Input
+                            value={newLlmUrl}
+                            onChange={(e) => setNewLlmUrl(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                handleAddLlmLink();
+                              }
+                            }}
+                            placeholder="https://chatgpt.com"
+                            className="h-7 text-xs flex-1"
+                          />
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            onClick={handleAddLlmLink}
+                            className="h-7 px-2 text-[11px]"
+                          >
+                            <Plus className="w-3 h-3 mr-0.5" />
+                            Add
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 

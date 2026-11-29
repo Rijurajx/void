@@ -21,6 +21,7 @@ from src.models.ingestion import SourceRecord, ExtractedFact
 from src.models.sticky_note import StickyNote
 from src.models.ai_gate import AiGateAttempt
 from src.models.research import Research
+from src.models.user_preference import UserPreference
 
 __all__ = [
     "Base",
@@ -29,6 +30,7 @@ __all__ = [
     "StickyNote",
     "AiGateAttempt",
     "Research",
+    "UserPreference",
     "User",
     "AuthIdentity",
     "PrivateMemberCredential",
