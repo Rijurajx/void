@@ -20,6 +20,7 @@ from src.models.scheduling import (
 from src.models.ingestion import SourceRecord, ExtractedFact
 from src.models.sticky_note import StickyNote
 from src.models.ai_gate import AiGateAttempt
+from src.models.research import Research
 
 __all__ = [
     "Base",
@@ -27,6 +28,7 @@ __all__ = [
     "ExtractedFact",
     "StickyNote",
     "AiGateAttempt",
+    "Research",
     "User",
     "AuthIdentity",
     "PrivateMemberCredential",

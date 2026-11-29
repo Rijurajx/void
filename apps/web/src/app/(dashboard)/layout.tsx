@@ -21,6 +21,7 @@ import {
   Check,
   UserCircle,
   Bot,
+  BookOpen,
 } from "lucide-react";
 import { WorkspaceProvider, useWorkspace } from "@/components/providers/workspace-provider";
 import { CommandSearchModal } from "@/components/search/command-search-modal";
@@ -373,6 +374,10 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                   <Link href="/dashboard/competitions" className={navItemClass("/dashboard/competitions")}>
                     <Trophy className="w-4 h-4 text-text-muted" />
                     <span>Hackathons & Events</span>
+                  </Link>
+                  <Link href="/dashboard/researches" className={navItemClass("/dashboard/researches")}>
+                    <BookOpen className="w-4 h-4 text-text-muted" />
+                    <span>Researches</span>
                   </Link>
                 </div>
               </div>

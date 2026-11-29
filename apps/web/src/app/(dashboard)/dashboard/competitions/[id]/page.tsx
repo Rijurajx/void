@@ -416,7 +416,7 @@ export default function CompetitionDetailPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
           <div className="flex items-center gap-2">
             <span className="text-[11px] font-mono text-text-muted">Deadline:</span>
             {canEditComp ? (

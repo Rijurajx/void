@@ -12,11 +12,24 @@ import {
   ProjectBriefData,
   ProjectBriefView,
 } from "@/components/brief/brief-views";
+import { DocPage, GoogleDocsEditor } from "@/components/research/google-docs-editor";
 import { ApiClient } from "@/lib/api";
+
+interface ResearchShareData {
+  resource_type: "research";
+  id: string;
+  name: string;
+  title: string;
+  summary?: string | null;
+  pages: DocPage[];
+  project_name?: string | null;
+  competition_name?: string | null;
+}
 
 type SharedPayload =
   | ({ resource_type: "project" } & ProjectBriefData)
-  | ({ resource_type: "competition" } & HackathonBriefData);
+  | ({ resource_type: "competition" } & HackathonBriefData)
+  | ResearchShareData;
 
 export default function SharedBriefPage() {
   const params = useParams<{ token: string }>();
@@ -106,7 +119,11 @@ export default function SharedBriefPage() {
           <div className="p-6 rounded-[14px] border border-border-primary bg-surface-primary shadow-specular-top space-y-6">
             <div className="pb-4 border-b border-border-subtle">
               <div className="text-[10px] font-mono uppercase tracking-wider text-text-muted mb-1">
-                {data.resource_type === "project" ? "Project Brief" : "Hackathon Brief"}
+                {data.resource_type === "project"
+                  ? "Project Brief"
+                  : data.resource_type === "competition"
+                  ? "Hackathon Brief"
+                  : "Research Paper"}
               </div>
               <h1 className="text-2xl font-medium tracking-tight text-text-primary">
                 {data.name}
@@ -116,12 +133,33 @@ export default function SharedBriefPage() {
                   Organized by {data.organizer}
                 </p>
               )}
+              {data.resource_type === "research" && (data.project_name || data.competition_name) && (
+                <div className="flex flex-wrap gap-2 mt-2 text-[11px] font-mono text-text-muted">
+                  {data.project_name && (
+                    <span className="px-2 py-0.5 rounded border border-border-subtle bg-surface-secondary">
+                      Project: {data.project_name}
+                    </span>
+                  )}
+                  {data.competition_name && (
+                    <span className="px-2 py-0.5 rounded border border-border-subtle bg-surface-secondary">
+                      Hackathon: {data.competition_name}
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
 
             {data.resource_type === "project" ? (
               <ProjectBriefView project={data} />
-            ) : (
+            ) : data.resource_type === "competition" ? (
               <HackathonBriefView comp={data} />
+            ) : (
+              <div className="space-y-4">
+                {data.summary && (
+                  <p className="text-xs text-text-secondary leading-relaxed">{data.summary}</p>
+                )}
+                <GoogleDocsEditor pages={data.pages || []} editable={false} />
+              </div>
             )}
           </div>
         )}

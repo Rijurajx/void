@@ -16,7 +16,7 @@ interface ShareConfig {
 
 interface ShareBriefModalProps {
   open: boolean;
-  resourceType: "project" | "competition";
+  resourceType: "project" | "competition" | "research";
   resourceId: string;
   workspaceId: string;
   resourceTitle: string;
@@ -203,7 +203,13 @@ export function ShareBriefModal({
               <div>
                 <div className="text-xs font-medium text-text-primary">Enable Shareable Link</div>
                 <div className="text-[11px] text-text-muted">
-                  Generate a unique read-only brief URL for this {resourceType === "project" ? "project" : "hackathon"}.
+                  Generate a unique read-only brief URL for this{" "}
+                  {resourceType === "project"
+                    ? "project"
+                    : resourceType === "competition"
+                    ? "hackathon"
+                    : "research paper"}
+                  .
                 </div>
               </div>
               <input

@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 
 interface ConfirmDeleteModalProps {
   open: boolean;
-  entityType: "workspace" | "project" | "hackathon";
+  entityType: "workspace" | "project" | "hackathon" | "research";
   targetName: string;
   description?: string;
   loading?: boolean;
@@ -54,7 +54,9 @@ export function ConfirmDeleteModal({
       ? "Workspace"
       : entityType === "project"
       ? "Project"
-      : "Hackathon";
+      : entityType === "hackathon"
+      ? "Hackathon"
+      : "Research";
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

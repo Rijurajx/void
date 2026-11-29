@@ -14,6 +14,7 @@ ROLE_CAPABILITIES: dict[str, set[str]] = {
         "workspace.read", "workspace.manage_members", "workspace.settings", "workspace.delete",
         "project.read", "project.create", "project.update", "project.delete", "project.manage_members",
         "competition.read", "competition.create", "competition.update", "competition.delete", "competition.manage_members",
+        "research.read", "research.create", "research.update", "research.delete", "research.manage_members",
         "task.read", "task.create", "task.update", "task.delete", "task.complete",
         "branch.create", "branch.update", "branch.review", "branch.merge",
         "ai.read", "ai.propose_changes", "ai.apply_changes"
@@ -22,6 +23,7 @@ ROLE_CAPABILITIES: dict[str, set[str]] = {
         "workspace.read", "workspace.manage_members", "workspace.settings",
         "project.read", "project.create", "project.update", "project.delete", "project.manage_members",
         "competition.read", "competition.create", "competition.update", "competition.delete", "competition.manage_members",
+        "research.read", "research.create", "research.update", "research.delete", "research.manage_members",
         "task.read", "task.create", "task.update", "task.delete", "task.complete",
         "branch.create", "branch.update", "branch.review", "branch.merge",
         "ai.read", "ai.propose_changes", "ai.apply_changes"
@@ -30,6 +32,7 @@ ROLE_CAPABILITIES: dict[str, set[str]] = {
         "workspace.read", "workspace.manage_members", "workspace.settings",
         "project.read", "project.create", "project.update", "project.delete",
         "competition.read", "competition.create", "competition.update", "competition.delete", "competition.manage_members",
+        "research.read", "research.create", "research.update", "research.delete", "research.manage_members",
         "task.read", "task.create", "task.update", "task.complete",
         "branch.create", "branch.update", "branch.review", "branch.merge",
         "ai.read", "ai.propose_changes", "ai.apply_changes"
@@ -47,6 +50,7 @@ RESOURCE_ROLE_CAPABILITIES: dict[str, set[str]] = {
     "maintainer": {
         "project.read", "project.update", "project.delete", "project.manage_members",
         "competition.read", "competition.update", "competition.delete", "competition.manage_members",
+        "research.read", "research.update", "research.delete", "research.manage_members",
         "task.read", "task.create", "task.update", "task.complete", "task.delete",
         "branch.create", "branch.update", "branch.review", "branch.merge",
         "ai.read", "ai.propose_changes", "ai.apply_changes"
@@ -54,6 +58,7 @@ RESOURCE_ROLE_CAPABILITIES: dict[str, set[str]] = {
     "editor": {
         "project.read", "project.update",
         "competition.read", "competition.update",
+        "research.read", "research.update",
         "task.read", "task.create", "task.update", "task.complete",
         "branch.create", "branch.update", "branch.review",
         "ai.read", "ai.propose_changes", "ai.apply_changes"
@@ -61,17 +66,18 @@ RESOURCE_ROLE_CAPABILITIES: dict[str, set[str]] = {
     "contributor": {
         "project.read",
         "competition.read",
+        "research.read", "research.update",
         "task.read", "task.create", "task.update", "task.complete",
         "branch.create", "branch.update",
         "ai.read", "ai.propose_changes"
     },
     "reviewer": {
-        "project.read", "competition.read", "task.read",
+        "project.read", "competition.read", "research.read", "task.read",
         "branch.review",
         "ai.read"
     },
     "viewer": {
-        "project.read", "competition.read", "task.read", "ai.read"
+        "project.read", "competition.read", "research.read", "task.read", "ai.read"
     }
 }
 

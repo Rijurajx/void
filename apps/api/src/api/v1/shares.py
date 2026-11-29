@@ -19,6 +19,7 @@ from src.core.config import settings
 from src.core.database import get_db
 from src.models.competition import Competition
 from src.models.project import Project
+from src.models.research import Research
 from src.models.task import Task
 from src.models.user import User
 from src.schemas.common import ResponseEnvelope
@@ -210,20 +211,70 @@ async def view_shared_brief(
             }
         )
 
+    research_data = await _resolve_research_share(token, current_user, db)
+    if research_data:
+        return ResponseEnvelope(data=research_data)
+
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Shared link not found")
+
+
+async def _resolve_research_share(token: str, current_user: Optional[User], db: AsyncSession) -> Optional[Dict[str, Any]]:
+    from src.api.v1.researches import ensure_researches_table
+
+    await ensure_researches_table()
+    res_stmt = select(Research).where(
+        Research.is_deleted.is_(False),
+        func.jsonb_extract_path_text(Research.custom_field_values, "share_config", "token") == token,
+    )
+    research = (await db.execute(res_stmt)).scalar_one_or_none()
+    if not research:
+        return None
+    cfg = _extract_share_config(research.custom_field_values)
+    if not cfg.enabled:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Shared link is disabled or expired")
+    if cfg.visibility == "emails":
+        if not current_user:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Sign in required to view this shared brief",
+            )
+        if (current_user.email or "").lower() not in cfg.allowed_emails:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Your email address does not have access to this shared brief",
+            )
+    proj = await db.get(Project, research.project_id) if research.project_id else None
+    comp = await db.get(Competition, research.competition_id) if research.competition_id else None
+    return {
+        "resource_type": "research",
+        "id": str(research.id),
+        "name": research.title,
+        "title": research.title,
+        "summary": research.summary,
+        "pages": research.pages or [],
+        "project_name": proj.name if proj and not proj.is_deleted else None,
+        "competition_name": comp.name if comp and not comp.is_deleted else None,
+        "updated_at": research.updated_at.isoformat() if research.updated_at else None,
+    }
 
 
 @router.get("/{resource_type}/{resource_id}", response_model=ResponseEnvelope[ShareConfigResponse])
 async def get_share_config(
-    resource_type: Literal["project", "competition"],
+    resource_type: Literal["project", "competition", "research"],
     resource_id: uuid.UUID,
     workspace_id: Annotated[uuid.UUID, Query(...)],
     current_user: Annotated[User, Depends(get_current_user)],
     authz_service: Annotated[AuthorizationService, Depends(get_authorization_service)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
-    """Get share link configuration for a project or competition."""
-    req_cap = "project.read" if resource_type == "project" else "competition.read"
+    """Get share link configuration for a project, competition, or research paper."""
+    req_cap = (
+        "project.read"
+        if resource_type == "project"
+        else "competition.read"
+        if resource_type == "competition"
+        else "research.read"
+    )
     await authz_service.assert_capability(
         user=current_user,
         workspace_id=workspace_id,
@@ -232,7 +283,7 @@ async def get_share_config(
         resource_id=resource_id,
     )
 
-    model = Project if resource_type == "project" else Competition
+    model = Project if resource_type == "project" else Competition if resource_type == "competition" else Research
     obj = await db.get(model, resource_id)
     if not obj or obj.is_deleted or obj.workspace_id != workspace_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"{resource_type.title()} not found")
@@ -242,7 +293,7 @@ async def get_share_config(
 
 @router.post("/{resource_type}/{resource_id}", response_model=ResponseEnvelope[ShareConfigResponse])
 async def update_share_config(
-    resource_type: Literal["project", "competition"],
+    resource_type: Literal["project", "competition", "research"],
     resource_id: uuid.UUID,
     workspace_id: Annotated[uuid.UUID, Query(...)],
     payload: ShareConfigRequest,
@@ -250,8 +301,14 @@ async def update_share_config(
     authz_service: Annotated[AuthorizationService, Depends(get_authorization_service)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
-    """Create or update share link settings (public or email-restricted) for a project or competition."""
-    req_cap = "project.update" if resource_type == "project" else "competition.update"
+    """Create or update share link settings (public or email-restricted) for a project, competition, or research."""
+    req_cap = (
+        "project.update"
+        if resource_type == "project"
+        else "competition.update"
+        if resource_type == "competition"
+        else "research.update"
+    )
     await authz_service.assert_capability(
         user=current_user,
         workspace_id=workspace_id,
@@ -260,7 +317,7 @@ async def update_share_config(
         resource_id=resource_id,
     )
 
-    model = Project if resource_type == "project" else Competition
+    model = Project if resource_type == "project" else Competition if resource_type == "competition" else Research
     obj = await db.get(model, resource_id)
     if not obj or obj.is_deleted or obj.workspace_id != workspace_id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"{resource_type.title()} not found")

@@ -431,7 +431,7 @@ export default function ProjectDetailPage() {
               {role === "viewer" && " (Read-only)"}
             </p>
           </div>
-          <div className="flex items-center gap-2 font-mono text-[11px]">
+          <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
             {canEditProjectMeta ? (
               <select
                 value={editStatus}
