@@ -32,6 +32,7 @@ export interface DocPage {
 interface GoogleDocsEditorProps {
   pages: DocPage[];
   editable: boolean;
+  fullWidth?: boolean;
   onChange?: (pages: DocPage[]) => void;
 }
 
@@ -49,6 +50,7 @@ function EditablePageCanvas({
   pageIndex,
   totalPages,
   editable,
+  fullWidth,
   onFocusPage,
   onUpdateHtml,
   onDeletePage,
@@ -57,6 +59,7 @@ function EditablePageCanvas({
   pageIndex: number;
   totalPages: number;
   editable: boolean;
+  fullWidth?: boolean;
   onFocusPage: () => void;
   onUpdateHtml: (html: string) => void;
   onDeletePage: () => void;
@@ -138,9 +141,17 @@ function EditablePageCanvas({
   };
 
   return (
-    <div className="w-full max-w-[816px] mx-auto rounded-[10px] border border-border-primary bg-[#0d0d0f] shadow-[0_12px_40px_rgba(0,0,0,0.45)] overflow-hidden">
+    <div
+      className={`w-full ${
+        fullWidth ? "" : "max-w-[816px] mx-auto"
+      } rounded-[10px] border border-border-primary bg-[#0d0d0f] shadow-[0_12px_40px_rgba(0,0,0,0.45)] overflow-hidden`}
+    >
       {/* Subtle Google Docs Page Header */}
-      <div className="px-5 sm:px-10 py-2.5 border-b border-border-subtle/70 bg-surface-secondary/20 flex items-center justify-between text-[11px] font-mono text-text-muted">
+      <div
+        className={`${
+          fullWidth ? "px-5 sm:px-8" : "px-5 sm:px-10"
+        } py-2.5 border-b border-border-subtle/70 bg-surface-secondary/20 flex items-center justify-between text-[11px] font-mono text-text-muted`}
+      >
         <span>
           Page {pageIndex + 1} of {totalPages}
         </span>
@@ -172,7 +183,9 @@ function EditablePageCanvas({
         />
       ) : (
         <div
-          className="void-doc-canvas min-h-[360px] sm:min-h-[680px] px-6 py-8 sm:px-14 sm:py-12 text-[15px] leading-[1.75] text-text-primary"
+          className={`void-doc-canvas min-h-[360px] sm:min-h-[680px] ${
+            fullWidth ? "px-5 py-6 sm:px-8 sm:py-8" : "px-6 py-8 sm:px-14 sm:py-12"
+          } text-[15px] leading-[1.75] text-text-primary`}
           dangerouslySetInnerHTML={{ __html: page.html || "<p></p>" }}
         />
       )}
@@ -180,7 +193,7 @@ function EditablePageCanvas({
   );
 }
 
-export function GoogleDocsEditor({ pages, editable, onChange }: GoogleDocsEditorProps) {
+export function GoogleDocsEditor({ pages, editable, fullWidth = false, onChange }: GoogleDocsEditorProps) {
   const [activePageIdx, setActivePageIdx] = useState(0);
   const [blockType, setBlockType] = useState("P");
 
@@ -579,6 +592,7 @@ export function GoogleDocsEditor({ pages, editable, onChange }: GoogleDocsEditor
             pageIndex={idx}
             totalPages={pages.length}
             editable={editable}
+            fullWidth={fullWidth}
             onFocusPage={() => setActivePageIdx(idx)}
             onUpdateHtml={(html) => {
               if (!onChange) return;

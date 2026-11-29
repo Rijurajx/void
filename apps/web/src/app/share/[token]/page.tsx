@@ -95,7 +95,7 @@ export default function SharedBriefPage() {
         </Link>
       </header>
 
-      <main className="max-w-4xl mx-auto p-4 sm:p-8">
+      <main className="max-w-5xl mx-auto p-4 sm:p-8">
         {loading ? (
           <div className="py-20 flex justify-center">
             <WaveformLoader label="Loading shared brief..." />
@@ -158,7 +158,7 @@ export default function SharedBriefPage() {
                 {data.summary && (
                   <p className="text-xs text-text-secondary leading-relaxed">{data.summary}</p>
                 )}
-                <GoogleDocsEditor pages={data.pages || []} editable={false} />
+                <GoogleDocsEditor pages={data.pages || []} editable={false} fullWidth />
               </div>
             )}
           </div>
