@@ -66,14 +66,15 @@ function EditablePageCanvas({
 }) {
   const editorRef = useRef<HTMLDivElement>(null);
 
-  // Sync external page html updates without resetting cursor while typing
+  // Sync external page html updates (and when toggling View -> Edit) without resetting cursor while typing
   useEffect(() => {
+    if (!editable) return;
     const el = editorRef.current;
     if (!el) return;
     if (document.activeElement !== el && el.innerHTML !== page.html) {
       el.innerHTML = page.html || "<p></p>";
     }
-  }, [page.html]);
+  }, [page.html, editable]);
 
   const handlePaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
     if (!editable) return;
