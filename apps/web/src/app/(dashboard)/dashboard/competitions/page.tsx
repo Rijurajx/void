@@ -667,6 +667,9 @@ export default function CompetitionsPage() {
                   competition_start_at: data.competition_start_at || null,
                   competition_end_at: data.competition_end_at || null,
                   submission_deadline: data.submission_deadline || null,
+                  custom_field_values: {
+                    important_links: (data.important_links || []).filter((l) => l?.url?.trim()),
+                  },
                 }),
               }
             );

@@ -19,6 +19,7 @@ import {
   Share2,
   Save,
   Braces,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -87,6 +88,7 @@ interface CompetitionDetail {
   team_size_min?: number;
   team_size_max?: number;
   submission_deadline?: string;
+  custom_field_values?: Record<string, unknown>;
   my_role?: string;
   tracks: TrackItem[];
   rounds: RoundItem[];
@@ -155,6 +157,7 @@ export default function CompetitionDetailPage() {
   const [editFormat, setEditFormat] = useState("online");
   const [editTeamMin, setEditTeamMin] = useState<number | undefined>(undefined);
   const [editTeamMax, setEditTeamMax] = useState<number | undefined>(undefined);
+  const [editImportantLinks, setEditImportantLinks] = useState<Array<{ label: string; url: string }>>([]);
   const [savingBrief, setSavingBrief] = useState(false);
 
   const [comp, setComp] = useState<CompetitionDetail | null>(null);
@@ -203,6 +206,15 @@ export default function CompetitionDetailPage() {
         setEditFormat(c.format || "online");
         setEditTeamMin(c.team_size_min);
         setEditTeamMax(c.team_size_max);
+        const rawImp = c.custom_field_values?.important_links;
+        setEditImportantLinks(
+          Array.isArray(rawImp)
+            ? rawImp
+                .filter((i): i is { label?: string; url?: string } => Boolean(i && typeof i === "object"))
+                .map((i) => ({ label: i.label || "", url: i.url || "" }))
+                .filter((i) => i.url.trim().length > 0)
+            : []
+        );
       }
       if (projRes.success && projRes.data) setAllProjects(projRes.data);
       if (cmRes.success && cmRes.data) setCompMembers(cmRes.data);
@@ -389,6 +401,12 @@ export default function CompetitionDetailPage() {
           format: editFormat || undefined,
           team_size_min: editTeamMin,
           team_size_max: editTeamMax,
+          custom_field_values: {
+            ...(comp.custom_field_values || {}),
+            important_links: editImportantLinks
+              .map((l) => ({ label: l.label.trim(), url: l.url.trim() }))
+              .filter((l) => l.url.length > 0),
+          },
         }),
       });
       if (pendingTracks.length > 0 || pendingRounds.length > 0) {
@@ -637,6 +655,69 @@ export default function CompetitionDetailPage() {
                 </select>
               </div>
             </div>
+
+            {/* Important Links (unlimited labeled links) */}
+            <div className="p-3 rounded-[8px] border border-border-subtle bg-surface-secondary/20 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-medium text-text-secondary">
+                  Important Links
+                </span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditImportantLinks([...editImportantLinks, { label: "", url: "" }])
+                  }
+                  className="inline-flex items-center gap-1 text-[11px] font-mono text-text-muted hover:text-text-primary transition-colors"
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>Add Link</span>
+                </button>
+              </div>
+              {editImportantLinks.length === 0 ? (
+                <p className="text-[11px] text-text-muted py-1">
+                  No important links added yet (e.g. Discord, Starter Kit, Rules PDF, Devpost).
+                </p>
+              ) : (
+                <div className="space-y-1.5">
+                  {editImportantLinks.map((item, idx) => (
+                    <div key={idx} className="flex items-center gap-1.5">
+                      <Input
+                        value={item.label}
+                        onChange={(e) => {
+                          const next = [...editImportantLinks];
+                          next[idx] = { ...next[idx], label: e.target.value };
+                          setEditImportantLinks(next);
+                        }}
+                        placeholder="Label (e.g. Discord)"
+                        className="w-32 sm:w-44 shrink-0"
+                      />
+                      <Input
+                        value={item.url}
+                        onChange={(e) => {
+                          const next = [...editImportantLinks];
+                          next[idx] = { ...next[idx], url: e.target.value };
+                          setEditImportantLinks(next);
+                        }}
+                        placeholder="https://..."
+                        className="flex-1 min-w-0"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditImportantLinks(
+                            editImportantLinks.filter((_, i) => i !== idx)
+                          )
+                        }
+                        title="Remove link"
+                        className="p-1.5 rounded-[6px] text-text-muted hover:text-semantic-danger transition-colors shrink-0"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
             <div>
               <label className="text-[11px] font-mono uppercase tracking-wider text-text-muted block mb-1.5">
                 Overview (Markdown)
@@ -700,6 +781,11 @@ export default function CompetitionDetailPage() {
           if (data.team_size_max !== undefined) setEditTeamMax(data.team_size_max);
           if (Array.isArray(data.tracks)) setPendingTracks(data.tracks.filter((t) => t?.name?.trim()));
           if (Array.isArray(data.rounds)) setPendingRounds(data.rounds.filter((r) => r?.name?.trim()));
+          if (Array.isArray(data.important_links)) {
+            setEditImportantLinks(
+              data.important_links.map((l) => ({ label: l.label || "", url: l.url || "" }))
+            );
+          }
           setViewMode("edit");
           setJsonOpen(false);
         }}

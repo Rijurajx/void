@@ -171,6 +171,8 @@ async def view_shared_brief(
                     detail="Your email address does not have access to this shared brief",
                 )
 
+        comp_cfv = dict(comp.custom_field_values or {})
+        comp_cfv.pop("share_config", None)
         return ResponseEnvelope(
             data={
                 "resource_type": "competition",
@@ -193,6 +195,7 @@ async def view_shared_brief(
                 "competition_start_at": comp.competition_start_at.isoformat() if comp.competition_start_at else None,
                 "competition_end_at": comp.competition_end_at.isoformat() if comp.competition_end_at else None,
                 "submission_deadline": comp.submission_deadline.isoformat() if comp.submission_deadline else None,
+                "custom_field_values": comp_cfv,
                 "tracks": [
                     {"id": str(t.id), "name": t.name, "description": t.description, "prize_details": t.prize_details}
                     for t in comp.tracks

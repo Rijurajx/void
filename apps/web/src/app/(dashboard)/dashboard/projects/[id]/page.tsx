@@ -175,6 +175,7 @@ export default function ProjectDetailPage() {
   const [editGithubLinks, setEditGithubLinks] = useState<NamedLink[]>([]);
   const [editDeploymentLinks, setEditDeploymentLinks] = useState<NamedLink[]>([]);
   const [editDocsLinks, setEditDocsLinks] = useState<NamedLink[]>([]);
+  const [editImportantLinks, setEditImportantLinks] = useState<NamedLink[]>([]);
   const [editTechCategories, setEditTechCategories] = useState<TechStackCategory[]>([]);
   const [newCategoryName, setNewCategoryName] = useState("");
   const [tagDrafts, setTagDrafts] = useState<Record<number, string>>({});
@@ -218,6 +219,7 @@ export default function ProjectDetailPage() {
         setEditGithubLinks(getLinkList(p.custom_field_values, "github_links", p.github_url, "Main Repo"));
         setEditDeploymentLinks(getLinkList(p.custom_field_values, "deployment_links", p.deployment_url, "Production"));
         setEditDocsLinks(getLinkList(p.custom_field_values, "docs_links", p.docs_url, "Docs"));
+        setEditImportantLinks(getLinkList(p.custom_field_values, "important_links", undefined, "Link"));
         setEditTechCategories(getTechCategories(p.custom_field_values, p.tech_stack));
         setTagDrafts({});
         setEditStartDate(p.start_date || "");
@@ -277,6 +279,9 @@ export default function ProjectDetailPage() {
       const cleanDocsLinks = editDocsLinks
         .map((l) => ({ label: l.label.trim(), url: l.url.trim() }))
         .filter((l) => l.url.length > 0);
+      const cleanImportantLinks = editImportantLinks
+        .map((l) => ({ label: l.label.trim(), url: l.url.trim() }))
+        .filter((l) => l.url.length > 0);
       const cleanTechCategories = editTechCategories
         .map((c) => ({
           name: c.name.trim(),
@@ -308,6 +313,7 @@ export default function ProjectDetailPage() {
             github_links: cleanGithubLinks,
             deployment_links: cleanDeploymentLinks,
             docs_links: cleanDocsLinks,
+            important_links: cleanImportantLinks,
             tech_stack_categories: cleanTechCategories,
           },
         }),
@@ -563,8 +569,8 @@ export default function ProjectDetailPage() {
                 Links, Media &amp; Categorized Tech Stack
               </div>
 
-              {/* Multi-Link Groups: GitHub, Deployment, Docs */}
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+              {/* Multi-Link Groups: GitHub, Deployment, Docs, Important Links */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
                 {[
                   {
                     title: "GitHub Repositories",
@@ -586,6 +592,13 @@ export default function ProjectDetailPage() {
                     placeholderUrl: "https://docs.example.com",
                     items: editDocsLinks,
                     setItems: setEditDocsLinks,
+                  },
+                  {
+                    title: "Important Links",
+                    placeholderLabel: "Label (e.g. Linear, Notion)",
+                    placeholderUrl: "https://...",
+                    items: editImportantLinks,
+                    setItems: setEditImportantLinks,
                   },
                 ].map((group) => (
                   <div
@@ -934,6 +947,11 @@ export default function ProjectDetailPage() {
             if (Array.isArray(data.docs_links)) {
               setEditDocsLinks(
                 data.docs_links.map((l) => ({ label: l.label || "", url: l.url || "" }))
+              );
+            }
+            if (Array.isArray(data.important_links)) {
+              setEditImportantLinks(
+                data.important_links.map((l) => ({ label: l.label || "", url: l.url || "" }))
               );
             }
             if (Array.isArray(data.tech_stack_categories)) {

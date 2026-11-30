@@ -41,6 +41,7 @@ export interface ProjectJsonPayload {
   github_links?: Array<{ label: string; url: string }>;
   deployment_links?: Array<{ label: string; url: string }>;
   docs_links?: Array<{ label: string; url: string }>;
+  important_links?: Array<{ label: string; url: string }>;
   demo_video_url?: string;
   pitch_deck_url?: string;
   figma_url?: string;
@@ -76,6 +77,7 @@ export interface CompetitionJsonPayload {
   judging_criteria?: string;
   tracks?: Array<{ name: string; description?: string; prize_details?: string }>;
   rounds?: Array<{ name: string; round_order?: number; deadline?: string; deliverables?: string }>;
+  important_links?: Array<{ label: string; url: string }>;
 }
 
 export const PROJECT_SAMPLE_JSON: ProjectJsonPayload = {
@@ -96,6 +98,10 @@ export const PROJECT_SAMPLE_JSON: ProjectJsonPayload = {
   ],
   docs_links: [
     { label: "Architecture Spec", url: "https://docs.void.example.com/arch" },
+  ],
+  important_links: [
+    { label: "Linear Board", url: "https://linear.app/example" },
+    { label: "Notion Brief", url: "https://notion.so/example" },
   ],
   demo_video_url: "https://youtu.be/example",
   pitch_deck_url: "https://slides.example.com/void",
@@ -138,6 +144,10 @@ export const COMPETITION_SAMPLE_JSON: CompetitionJsonPayload = {
   rounds: [
     { name: "Team Registration & Idea Pitch", round_order: 1, deadline: "2026-12-05T23:59:00Z", deliverables: "1-page brief" },
     { name: "Final MVP & Demo Submission", round_order: 2, deadline: "2026-12-12T16:00:00Z", deliverables: "Repo URL, Live URL, 3-min video" },
+  ],
+  important_links: [
+    { label: "Discord Community", url: "https://discord.gg/example" },
+    { label: "Starter Kit", url: "https://github.com/org/starter-kit" },
   ],
 };
 

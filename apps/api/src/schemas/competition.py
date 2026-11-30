@@ -25,6 +25,7 @@ class CompetitionCreate(BaseModel):
     judging_criteria: Optional[str] = None
     team_size_min: int = Field(default=1, ge=1)
     team_size_max: int = Field(default=4, ge=1)
+    custom_field_values: Dict[str, Any] = Field(default_factory=dict)
 
 
 class CompetitionUpdate(BaseModel):
@@ -46,6 +47,7 @@ class CompetitionUpdate(BaseModel):
     judging_criteria: Optional[str] = None
     team_size_min: Optional[int] = Field(default=None, ge=1)
     team_size_max: Optional[int] = Field(default=None, ge=1)
+    custom_field_values: Optional[Dict[str, Any]] = None
 
 
 class TrackCreate(BaseModel):
@@ -157,6 +159,7 @@ class CompetitionResponse(BaseModel):
     judging_criteria: Optional[str] = None
     team_size_min: int
     team_size_max: int
+    custom_field_values: Dict[str, Any] = Field(default_factory=dict)
     created_by: uuid.UUID
     created_at: datetime
 

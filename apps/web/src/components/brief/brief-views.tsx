@@ -11,6 +11,7 @@ import {
   FolderGit2,
   Globe,
   Layers,
+  Link2,
   MapPin,
   Palette,
   Presentation,
@@ -70,6 +71,7 @@ export interface HackathonBriefData {
   competition_start_at?: string | null;
   competition_end_at?: string | null;
   submission_deadline?: string | null;
+  custom_field_values?: Record<string, unknown>;
   tracks?: Array<{
     id: string;
     name: string;
@@ -137,12 +139,14 @@ export function ProjectBriefView({ project }: { project: ProjectBriefData }) {
     "Live Deployment"
   );
   const docsLinks = extractLinkList(project.custom_field_values, "docs_links", project.docs_url, "Docs");
+  const importantLinks = extractLinkList(project.custom_field_values, "important_links", undefined, "Link");
   const techCats = extractTechCategories(project.custom_field_values, project.tech_stack);
 
   const hasLinks =
     githubLinks.length > 0 ||
     deploymentLinks.length > 0 ||
     docsLinks.length > 0 ||
+    importantLinks.length > 0 ||
     Boolean(project.demo_video_url) ||
     Boolean(project.pitch_deck_url) ||
     Boolean(project.figma_url);
@@ -243,6 +247,19 @@ export function ProjectBriefView({ project }: { project: ProjectBriefData }) {
                 <ExternalLink className="w-3 h-3 text-text-muted" />
               </a>
             ))}
+            {importantLinks.map((item, idx) => (
+              <a
+                key={`imp-${idx}`}
+                href={item.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[6px] border border-border-primary bg-surface-primary hover:bg-surface-hover text-xs text-text-primary transition-colors"
+              >
+                <Link2 className="w-3.5 h-3.5 text-text-muted" />
+                <span>{item.label || "Important Link"}</span>
+                <ExternalLink className="w-3 h-3 text-text-muted" />
+              </a>
+            ))}
             {project.demo_video_url && (
               <a
                 href={project.demo_video_url}
@@ -329,6 +346,7 @@ export function ProjectBriefView({ project }: { project: ProjectBriefData }) {
 
 export function HackathonBriefView({ comp }: { comp: HackathonBriefData }) {
   const urgency = comp.submission_deadline ? getDeadlineUrgency(comp.submission_deadline) : null;
+  const importantLinks = extractLinkList(comp.custom_field_values, "important_links", undefined, "Link");
 
   return (
     <div className="space-y-5">
@@ -372,6 +390,7 @@ export function HackathonBriefView({ comp }: { comp: HackathonBriefData }) {
       {(comp.official_website ||
         comp.registration_url ||
         comp.submission_url ||
+        importantLinks.length > 0 ||
         comp.submission_deadline ||
         comp.registration_deadline) && (
         <div className="p-4 rounded-[10px] border border-border-subtle bg-surface-secondary/20 flex flex-wrap items-center justify-between gap-3">
@@ -410,6 +429,19 @@ export function HackathonBriefView({ comp }: { comp: HackathonBriefData }) {
                 <span>Submission Portal</span>
               </a>
             )}
+            {importantLinks.map((item, idx) => (
+              <a
+                key={`imp-${idx}`}
+                href={item.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[6px] border border-border-primary bg-surface-primary hover:bg-surface-hover text-xs text-text-primary"
+              >
+                <Link2 className="w-3.5 h-3.5 text-text-muted" />
+                <span>{item.label || "Important Link"}</span>
+                <ExternalLink className="w-3 h-3 text-text-muted" />
+              </a>
+            ))}
           </div>
           {comp.submission_deadline && (
             <div className="text-[11px] font-mono text-text-muted">

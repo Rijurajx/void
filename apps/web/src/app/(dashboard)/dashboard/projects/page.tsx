@@ -391,6 +391,7 @@ export default function ProjectsPage() {
             const ghLinks = (data.github_links || []).filter((l) => l?.url?.trim());
             const depLinks = (data.deployment_links || []).filter((l) => l?.url?.trim());
             const docLinks = (data.docs_links || []).filter((l) => l?.url?.trim());
+            const impLinks = (data.important_links || []).filter((l) => l?.url?.trim());
             const techCats = (data.tech_stack_categories || []).filter((c) => c?.name?.trim());
             const flattenedStack = techCats.flatMap((c) => c.tags || []).join(", ");
 
@@ -418,6 +419,7 @@ export default function ProjectsPage() {
                     github_links: ghLinks,
                     deployment_links: depLinks,
                     docs_links: docLinks,
+                    important_links: impLinks,
                     tech_stack_categories: techCats,
                   },
                 }),
