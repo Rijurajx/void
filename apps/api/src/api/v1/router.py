@@ -11,6 +11,7 @@ from src.api.v1.sticky_notes import router as sticky_notes_router
 from src.api.v1.ai import router as ai_router
 from src.api.v1.shares import router as shares_router
 from src.api.v1.researches import router as researches_router
+from src.api.v1.mcp import router as mcp_router
 
 api_v1_router = APIRouter()
 api_v1_router.include_router(auth_router)
@@ -25,3 +26,4 @@ api_v1_router.include_router(sticky_notes_router)
 api_v1_router.include_router(ai_router)
 api_v1_router.include_router(shares_router)
 api_v1_router.include_router(researches_router)
+api_v1_router.include_router(mcp_router)

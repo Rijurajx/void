@@ -1,31 +1,74 @@
 import uuid
+from datetime import datetime, timezone
 from typing import Annotated
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from src.core.database import get_db
-from src.core.security import decode_token
+from src.core.database import engine, get_db
+from src.core.security import decode_token, hash_token_sha256
 from src.models.user import User
+from src.models.api_token import UserApiToken
 from src.services.auth_service import AuthService
 from src.services.workspace_service import WorkspaceService
 from src.services.authorization_service import AuthorizationService
 
 security_scheme = HTTPBearer(auto_error=False)
 
+_api_tokens_ensured = False
+
+
+async def ensure_api_tokens_table() -> None:
+    global _api_tokens_ensured
+    if _api_tokens_ensured:
+        return
+    async with engine.begin() as conn:
+        await conn.run_sync(lambda c: UserApiToken.__table__.create(c, checkfirst=True))
+    _api_tokens_ensured = True
+
+
+async def _resolve_pat_user(raw_token: str, db: AsyncSession) -> User | None:
+    if not raw_token.startswith("void_pat_"):
+        return None
+    await ensure_api_tokens_table()
+    token_hash = hash_token_sha256(raw_token)
+    pat = (
+        await db.execute(select(UserApiToken).where(UserApiToken.token_hash == token_hash))
+    ).scalar_one_or_none()
+    if not pat:
+        return None
+    user = await db.get(User, pat.user_id)
+    if not user or not user.is_active:
+        return None
+    pat.last_used_at = datetime.now(timezone.utc)
+    return user
+
 
 async def get_current_user(
+    request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(security_scheme)],
     db: Annotated[AsyncSession, Depends(get_db)]
 ) -> User:
-    """Extracts and verifies JWT token from Authorization header and returns User."""
-    if not credentials:
+    """Extracts and verifies JWT or Personal Access Token (PAT) and returns User."""
+    raw_token = credentials.credentials if credentials else request.headers.get("x-api-key")
+    if not raw_token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Missing authentication credentials",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    token = credentials.credentials
+    if raw_token.startswith("void_pat_"):
+        pat_user = await _resolve_pat_user(raw_token, db)
+        if not pat_user:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid or revoked MCP personal access token",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        return pat_user
+
+    token = raw_token
     try:
         payload = decode_token(token)
     except Exception:
@@ -61,14 +104,18 @@ async def get_current_user(
 
 
 async def get_optional_current_user(
+    request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(security_scheme)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> User | None:
-    """Returns authenticated User if valid Bearer token is present, otherwise None."""
-    if not credentials:
+    """Returns authenticated User if valid Bearer JWT or PAT is present, otherwise None."""
+    raw_token = credentials.credentials if credentials else request.headers.get("x-api-key")
+    if not raw_token:
         return None
+    if raw_token.startswith("void_pat_"):
+        return await _resolve_pat_user(raw_token, db)
     try:
-        payload = decode_token(credentials.credentials)
+        payload = decode_token(raw_token)
         user_id_str = payload.get("sub")
         if not user_id_str:
             return None

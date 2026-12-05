@@ -22,6 +22,7 @@ from src.models.sticky_note import StickyNote
 from src.models.ai_gate import AiGateAttempt
 from src.models.research import Research
 from src.models.user_preference import UserPreference
+from src.models.api_token import UserApiToken
 
 __all__ = [
     "Base",
@@ -31,6 +32,7 @@ __all__ = [
     "AiGateAttempt",
     "Research",
     "UserPreference",
+    "UserApiToken",
     "User",
     "AuthIdentity",
     "PrivateMemberCredential",

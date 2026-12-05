@@ -9,9 +9,11 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from src.core.database import engine, get_db
-from src.api.deps import get_auth_service, get_current_user
+from src.core.security import generate_secure_token, hash_token_sha256
+from src.api.deps import ensure_api_tokens_table, get_auth_service, get_current_user
 from src.models.user import User, AuthIdentity
 from src.models.user_preference import UserPreference
+from src.models.api_token import UserApiToken
 from src.schemas.user import UserResponse, UserProfileUpdate
 from src.services.auth_service import AuthService
 from src.schemas.common import ResponseEnvelope
@@ -332,3 +334,92 @@ async def update_my_llm_links(
             last_used_id=pref.last_llm_link_id,
         )
     )
+
+
+class ApiTokenCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+
+
+class ApiTokenItem(BaseModel):
+    id: uuid.UUID
+    name: str
+    token_prefix: str
+    last_used_at: Optional[str] = None
+    created_at: str
+
+
+class ApiTokenCreateResponse(ApiTokenItem):
+    token: str
+
+
+@router.get("/me/tokens", response_model=ResponseEnvelope[List[ApiTokenItem]])
+async def list_my_api_tokens(
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """List the authenticated user's personal MCP/API tokens."""
+    await ensure_api_tokens_table()
+    rows = (
+        await db.execute(
+            select(UserApiToken)
+            .where(UserApiToken.user_id == current_user.id)
+            .order_by(UserApiToken.created_at.desc())
+        )
+    ).scalars().all()
+    return ResponseEnvelope(
+        data=[
+            ApiTokenItem(
+                id=t.id,
+                name=t.name,
+                token_prefix=t.token_prefix,
+                last_used_at=t.last_used_at.isoformat() if t.last_used_at else None,
+                created_at=t.created_at.isoformat(),
+            )
+            for t in rows
+        ]
+    )
+
+
+@router.post("/me/tokens", response_model=ResponseEnvelope[ApiTokenCreateResponse], status_code=status.HTTP_201_CREATED)
+async def create_my_api_token(
+    payload: ApiTokenCreateRequest,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Generate a new per-user Personal Access Token for connecting ChatGPT/Claude MCP."""
+    await ensure_api_tokens_table()
+    raw_token = f"void_pat_{generate_secure_token(24)}"
+    token_row = UserApiToken(
+        user_id=current_user.id,
+        name=payload.name.strip(),
+        token_prefix=raw_token[:16],
+        token_hash=hash_token_sha256(raw_token),
+    )
+    db.add(token_row)
+    await db.flush()
+    return ResponseEnvelope(
+        data=ApiTokenCreateResponse(
+            id=token_row.id,
+            name=token_row.name,
+            token_prefix=token_row.token_prefix,
+            last_used_at=None,
+            created_at=token_row.created_at.isoformat(),
+            token=raw_token,
+        )
+    )
+
+
+@router.delete("/me/tokens/{token_id}", response_model=ResponseEnvelope[dict])
+async def revoke_my_api_token(
+    token_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Revoke one of the authenticated user's MCP/API tokens."""
+    await ensure_api_tokens_table()
+    row = await db.get(UserApiToken, token_id)
+    if not row or row.user_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Token not found")
+    await db.delete(row)
+    await db.flush()
+    return ResponseEnvelope(data={"revoked": True, "id": str(token_id)})

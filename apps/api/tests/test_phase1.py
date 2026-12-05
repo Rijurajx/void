@@ -315,3 +315,25 @@ def test_co_owner_and_member_role_capabilities():
     # Role update schema accepts owner transfer payload
     upd = WorkspaceMemberRoleUpdate(role="co_owner", new_owner_user_id=uuid.uuid4())
     assert upd.role == "co_owner" and upd.new_owner_user_id is not None
+
+
+def test_mcp_tools_and_markdown_service():
+    """Verify MCP tool catalog registration and Markdown-to-HTML conversion."""
+    from src.api.v1.mcp import MCP_TOOLS
+    from src.services.markdown_service import markdown_to_html
+
+    tool_names = {t["name"] for t in MCP_TOOLS}
+    for expected in (
+        "list_workspaces",
+        "create_project",
+        "create_competition",
+        "create_task",
+        "create_research",
+        "configure_share_link",
+    ):
+        assert expected in tool_names
+
+    html_out = markdown_to_html("# Title\n\n- **Bold** item\n- `code`")
+    assert "<h1>Title</h1>" in html_out
+    assert "<strong>Bold</strong>" in html_out
+    assert "<code>code</code>" in html_out
