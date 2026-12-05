@@ -345,7 +345,7 @@ export function ProjectBriefView({ project }: { project: ProjectBriefData }) {
 }
 
 export function HackathonBriefView({ comp }: { comp: HackathonBriefData }) {
-  const urgency = comp.submission_deadline ? getDeadlineUrgency(comp.submission_deadline) : null;
+  const urgency = comp.submission_deadline ? getDeadlineUrgency(comp.submission_deadline, comp.status) : null;
   const importantLinks = extractLinkList(comp.custom_field_values, "important_links", undefined, "Link");
 
   return (

@@ -935,7 +935,7 @@ export default function CompetitionDetailPage() {
           )}
           <div className="space-y-2">
             {comp.rounds.map((rnd) => {
-              const urgency = rnd.deadline ? getDeadlineUrgency(rnd.deadline) : null;
+              const urgency = rnd.deadline ? getDeadlineUrgency(rnd.deadline, comp.status) : null;
               return (
                 <div
                   key={rnd.id}

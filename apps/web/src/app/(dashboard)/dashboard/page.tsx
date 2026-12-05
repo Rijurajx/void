@@ -11,12 +11,15 @@ import {
   AlertTriangle,
   CalendarClock,
   Trophy,
+  BookOpen,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { WaveformLoader } from "@/components/ui/waveform-loader";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { ApiClient } from "@/lib/api";
 import { getDeadlineUrgency } from "@/lib/deadlines";
+import { dismissWarningKeys, getConflictKey, getDismissedWarningKeys } from "@/lib/warnings";
 
 interface ProjectItem {
   id: string;
@@ -66,36 +69,95 @@ interface ConflictWarning {
   description: string;
 }
 
+interface ResearchItem {
+  id: string;
+  title: string;
+}
+
+interface BoardEntry {
+  type: "project" | "research" | "competition";
+  id: string;
+}
+
 export default function DashboardPage() {
   const { user, activeWorkspace, loading: wsLoading } = useWorkspace();
   const [projects, setProjects] = useState<ProjectItem[]>([]);
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [competitions, setCompetitions] = useState<CompetitionItem[]>([]);
+  const [researches, setResearches] = useState<ResearchItem[]>([]);
   const [compDeadlines, setCompDeadlines] = useState<ProjectedDeadlineItem[]>([]);
   const [conflicts, setConflicts] = useState<ConflictWarning[]>([]);
   const [loadingData, setLoadingData] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [boardItems, setBoardItems] = useState<BoardEntry[]>([]);
+  const [showBoardPicker, setShowBoardPicker] = useState(false);
+  const [boardPickValue, setBoardPickValue] = useState("");
+
+  const boardStorageKey = user && activeWorkspace ? `void_my_board:${user.id}:${activeWorkspace.id}` : null;
+
+  useEffect(() => {
+    if (!boardStorageKey || typeof window === "undefined") return;
+    try {
+      const raw = localStorage.getItem(boardStorageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) setBoardItems(parsed);
+      } else {
+        setBoardItems([]);
+      }
+    } catch {
+      setBoardItems([]);
+    }
+  }, [boardStorageKey]);
+
+  const saveBoardItems = (next: BoardEntry[]) => {
+    setBoardItems(next);
+    if (boardStorageKey && typeof window !== "undefined") {
+      try {
+        localStorage.setItem(boardStorageKey, JSON.stringify(next));
+      } catch {
+        // Ignore quota errors
+      }
+    }
+  };
 
   const loadData = useCallback(async () => {
     if (!activeWorkspace) return;
-    setLoadingData(true);
+    const projEp = `/projects?workspace_id=${activeWorkspace.id}`;
+    const taskEp = `/tasks?workspace_id=${activeWorkspace.id}`;
+    const compEp = `/competitions?workspace_id=${activeWorkspace.id}`;
+    const resEp = `/researches?workspace_id=${activeWorkspace.id}`;
+    const dlEp = `/calendar/deadlines?workspace_id=${activeWorkspace.id}`;
+    const confEp = `/calendar/intelligence/conflicts?workspace_id=${activeWorkspace.id}`;
+
+    const cProj = ApiClient.getCached<ProjectItem[]>(projEp);
+    const cTask = ApiClient.getCached<TaskItem[]>(taskEp);
+    const cComp = ApiClient.getCached<CompetitionItem[]>(compEp);
+    const cRes = ApiClient.getCached<ResearchItem[]>(resEp);
+    if (cProj) setProjects(cProj);
+    if (cTask) setTasks(cTask);
+    if (cComp) setCompetitions(cComp);
+    if (cRes) setResearches(cRes);
+    if (!cProj && !cTask && !cComp) setLoadingData(true);
+
     try {
-      const [projRes, taskRes, compRes, dlRes, confRes] = await Promise.all([
-        ApiClient.request<ProjectItem[]>(`/projects?workspace_id=${activeWorkspace.id}`),
-        ApiClient.request<TaskItem[]>(`/tasks?workspace_id=${activeWorkspace.id}`),
-        ApiClient.request<CompetitionItem[]>(`/competitions?workspace_id=${activeWorkspace.id}`),
-        ApiClient.request<ProjectedDeadlineItem[]>(
-          `/calendar/deadlines?workspace_id=${activeWorkspace.id}`
-        ),
-        ApiClient.request<ConflictWarning[]>(
-          `/calendar/intelligence/conflicts?workspace_id=${activeWorkspace.id}`
-        ),
+      const [projRes, taskRes, compRes, resRes, dlRes, confRes] = await Promise.all([
+        ApiClient.request<ProjectItem[]>(projEp),
+        ApiClient.request<TaskItem[]>(taskEp),
+        ApiClient.request<CompetitionItem[]>(compEp),
+        ApiClient.request<ResearchItem[]>(resEp),
+        ApiClient.request<ProjectedDeadlineItem[]>(dlEp),
+        ApiClient.request<ConflictWarning[]>(confEp),
       ]);
       if (projRes.success && projRes.data) setProjects(projRes.data);
       if (taskRes.success && taskRes.data) setTasks(taskRes.data);
       if (compRes.success && compRes.data) setCompetitions(compRes.data);
+      if (resRes.success && resRes.data) setResearches(resRes.data);
       if (dlRes.success && dlRes.data) setCompDeadlines(dlRes.data);
-      if (confRes.success && confRes.data) setConflicts(confRes.data);
+      if (confRes.success && confRes.data) {
+        const dismissed = getDismissedWarningKeys(activeWorkspace.id);
+        setConflicts(confRes.data.filter((c) => !dismissed.has(getConflictKey(c))));
+      }
     } finally {
       setLoadingData(false);
     }
@@ -215,14 +277,181 @@ export default function DashboardPage() {
               </div>
             </div>
           </div>
-          <Link href="/dashboard/calendar" className="flex-shrink-0">
-            <Button size="sm" variant="secondary" className="gap-1.5">
-              <span>Inspect Calendar</span>
-              <ArrowRight className="w-3.5 h-3.5" />
+          <div className="flex items-center gap-2 flex-shrink-0">
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                if (!activeWorkspace) return;
+                dismissWarningKeys(activeWorkspace.id, conflicts.map(getConflictKey));
+                setConflicts([]);
+              }}
+            >
+              Mark all read
             </Button>
-          </Link>
+            <Link href="/dashboard/calendar">
+              <Button size="sm" variant="secondary" className="gap-1.5">
+                <span>Inspect Calendar</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Button>
+            </Link>
+          </div>
         </div>
       )}
+
+      {/* My Board (macOS-style folder shortcuts) */}
+      <div className="p-5 rounded-[12px] border border-border-primary bg-surface-primary shadow-specular-top space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-medium text-text-primary">My Board</h2>
+            <p className="text-[11px] text-text-muted">
+              Pin projects, research papers, or events for quick desktop-style access.
+            </p>
+          </div>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => setShowBoardPicker((v) => !v)}
+            className="gap-1.5"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>{showBoardPicker ? "Done" : "Add to Board"}</span>
+          </Button>
+        </div>
+
+        {showBoardPicker && (
+          <div className="p-3 rounded-[8px] border border-border-subtle bg-surface-secondary/30 flex flex-col sm:flex-row gap-2">
+            <select
+              value={boardPickValue}
+              onChange={(e) => setBoardPickValue(e.target.value)}
+              className="flex-1 h-8 rounded-[6px] bg-surface-primary border border-border-primary px-2.5 text-xs text-text-primary"
+            >
+              <option value="">Select a project, research paper, or event...</option>
+              {projects.length > 0 && (
+                <optgroup label="Projects">
+                  {projects
+                    .filter((p) => !boardItems.some((b) => b.type === "project" && b.id === p.id))
+                    .map((p) => (
+                      <option key={`project:${p.id}`} value={`project:${p.id}`}>
+                        {p.name}
+                      </option>
+                    ))}
+                </optgroup>
+              )}
+              {researches.length > 0 && (
+                <optgroup label="Researches">
+                  {researches
+                    .filter((r) => !boardItems.some((b) => b.type === "research" && b.id === r.id))
+                    .map((r) => (
+                      <option key={`research:${r.id}`} value={`research:${r.id}`}>
+                        {r.title}
+                      </option>
+                    ))}
+                </optgroup>
+              )}
+              {competitions.length > 0 && (
+                <optgroup label="Hackathons & Events">
+                  {competitions
+                    .filter((c) => !boardItems.some((b) => b.type === "competition" && b.id === c.id))
+                    .map((c) => (
+                      <option key={`competition:${c.id}`} value={`competition:${c.id}`}>
+                        {c.name}
+                      </option>
+                    ))}
+                </optgroup>
+              )}
+            </select>
+            <Button
+              type="button"
+              size="sm"
+              disabled={!boardPickValue}
+              onClick={() => {
+                if (!boardPickValue) return;
+                const [type, id] = boardPickValue.split(":") as [BoardEntry["type"], string];
+                if (!type || !id) return;
+                if (!boardItems.some((b) => b.type === type && b.id === id)) {
+                  saveBoardItems([...boardItems, { type, id }]);
+                }
+                setBoardPickValue("");
+              }}
+            >
+              Pin Folder
+            </Button>
+          </div>
+        )}
+
+        {(() => {
+          const resolved = boardItems
+            .map((entry) => {
+              if (entry.type === "project") {
+                const p = projects.find((x) => x.id === entry.id);
+                return p ? { ...entry, label: p.name, href: `/dashboard/projects/${p.id}`, kindLabel: "Project" } : null;
+              }
+              if (entry.type === "research") {
+                const r = researches.find((x) => x.id === entry.id);
+                return r ? { ...entry, label: r.title, href: `/dashboard/researches/${r.id}`, kindLabel: "Research" } : null;
+              }
+              const c = competitions.find((x) => x.id === entry.id);
+              return c ? { ...entry, label: c.name, href: `/dashboard/competitions/${c.id}`, kindLabel: "Event" } : null;
+            })
+            .filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+          if (resolved.length === 0) {
+            return (
+              <div className="py-6 text-center border border-dashed border-border-subtle rounded-[8px] text-xs text-text-muted">
+                Your board is empty. Click <span className="text-text-primary font-mono">+ Add to Board</span> to pin folders here.
+              </div>
+            );
+          }
+
+          return (
+            <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-7 gap-4 pt-1">
+              {resolved.map((item) => (
+                <div key={`${item.type}:${item.id}`} className="group relative flex flex-col items-center">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      saveBoardItems(
+                        boardItems.filter((b) => !(b.type === item.type && b.id === item.id))
+                      )
+                    }
+                    title={`Remove ${item.label} from board`}
+                    className="absolute -top-1.5 right-1 z-10 w-5 h-5 rounded-full bg-surface-elevated border border-border-primary text-text-muted hover:text-semantic-danger flex items-center justify-center opacity-80 sm:opacity-0 group-hover:opacity-100 transition-opacity"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+
+                  <Link
+                    href={item.href}
+                    className="flex flex-col items-center w-full focus:outline-none"
+                  >
+                    {/* macOS-style monochromatic folder */}
+                    <div className="w-20 sm:w-24 flex flex-col items-start transition-transform duration-150 group-hover:-translate-y-0.5">
+                      <div className="w-8 h-2.5 rounded-t-[5px] bg-[#202024] border border-b-0 border-border-primary ml-1" />
+                      <div className="w-full h-16 rounded-[9px] rounded-tl-[3px] border border-border-primary group-hover:border-border-strong bg-gradient-to-b from-[#1d1d21] to-[#111113] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] flex items-center justify-center">
+                        {item.type === "project" ? (
+                          <FolderKanban className="w-6 h-6 text-text-secondary group-hover:text-text-primary transition-colors" />
+                        ) : item.type === "research" ? (
+                          <BookOpen className="w-6 h-6 text-text-secondary group-hover:text-text-primary transition-colors" />
+                        ) : (
+                          <Trophy className="w-6 h-6 text-text-secondary group-hover:text-text-primary transition-colors" />
+                        )}
+                      </div>
+                    </div>
+
+                    <span className="mt-2 text-[11px] font-medium text-text-primary text-center line-clamp-2 leading-tight w-full px-0.5">
+                      {item.label}
+                    </span>
+                    <span className="text-[9px] font-mono uppercase tracking-wider text-text-muted mt-0.5">
+                      {item.kindLabel}
+                    </span>
+                  </Link>
+                </div>
+              ))}
+            </div>
+          );
+        })()}
+      </div>
 
       {/* 2x2 Fixed-Height Internally Scrollable Command Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
@@ -445,7 +674,7 @@ export default function DashboardPage() {
             ) : (
               competitions.map((c) => {
                 const urgency = c.submission_deadline
-                  ? getDeadlineUrgency(c.submission_deadline)
+                  ? getDeadlineUrgency(c.submission_deadline, c.status)
                   : null;
                 return (
                   <Link

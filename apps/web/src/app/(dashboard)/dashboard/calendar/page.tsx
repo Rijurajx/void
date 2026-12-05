@@ -21,6 +21,7 @@ import { WaveformLoader } from "@/components/ui/waveform-loader";
 import { useWorkspace } from "@/components/providers/workspace-provider";
 import { ApiClient } from "@/lib/api";
 import { getDeadlineUrgency } from "@/lib/deadlines";
+import { dismissWarningKeys, getConflictKey, getDismissedWarningKeys } from "@/lib/warnings";
 
 interface ProjectedCalendarItem {
   id: string;
@@ -132,7 +133,10 @@ export default function CalendarPage() {
       if (evRes.success && evRes.data) setItems(evRes.data);
       else if (!evRes.success) setError(evRes.error?.message || "Failed to load calendar.");
       if (dlRes.success && dlRes.data) setCompetitionDeadlines(dlRes.data);
-      if (confRes.success && confRes.data) setConflicts(confRes.data);
+      if (confRes.success && confRes.data) {
+        const dismissed = getDismissedWarningKeys(activeWorkspace.id);
+        setConflicts(confRes.data.filter((c) => !dismissed.has(getConflictKey(c))));
+      }
       if (remRes.success && remRes.data) setReminders(remRes.data);
     } finally {
       setLoading(false);
@@ -331,12 +335,22 @@ export default function CalendarPage() {
       {/* Conflict Intelligence Banner */}
       {conflicts.length > 0 && (
         <div className="p-4 rounded-[10px] border border-border-primary bg-surface-primary space-y-2.5">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-medium text-text-primary">
               <AlertTriangle className="w-4 h-4 text-semantic-warning" />
               <span>Schedule Intelligence · {conflicts.length} detected</span>
             </div>
-            <span className="text-[11px] font-mono text-text-muted">Auto-analyzed</span>
+            <button
+              type="button"
+              onClick={() => {
+                if (!activeWorkspace) return;
+                dismissWarningKeys(activeWorkspace.id, conflicts.map(getConflictKey));
+                setConflicts([]);
+              }}
+              className="text-[11px] font-mono text-text-secondary hover:text-text-primary transition-colors"
+            >
+              Mark all read
+            </button>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
             {conflicts.map((c, idx) => (
@@ -348,13 +362,27 @@ export default function CalendarPage() {
                   <div className="text-xs font-medium text-text-primary truncate">{c.title}</div>
                   <div className="text-[11px] text-text-muted mt-0.5">{c.description}</div>
                 </div>
-                <span
-                  className={`text-[10px] font-mono uppercase px-1.5 py-0.5 rounded border border-border-subtle flex-shrink-0 ${
-                    c.severity === "danger" ? "text-semantic-danger" : "text-semantic-warning"
-                  }`}
-                >
-                  {c.severity}
-                </span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span
+                    className={`text-[10px] font-mono uppercase px-1.5 py-0.5 rounded border border-border-subtle ${
+                      c.severity === "danger" ? "text-semantic-danger" : "text-semantic-warning"
+                    }`}
+                  >
+                    {c.severity}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!activeWorkspace) return;
+                      const key = getConflictKey(c);
+                      dismissWarningKeys(activeWorkspace.id, [key]);
+                      setConflicts((prev) => prev.filter((item) => getConflictKey(item) !== key));
+                    }}
+                    className="text-[10px] font-mono px-2 py-1 rounded border border-border-primary bg-surface-primary hover:bg-surface-hover text-text-secondary hover:text-text-primary transition-colors"
+                  >
+                    Mark read
+                  </button>
+                </div>
               </div>
             ))}
           </div>

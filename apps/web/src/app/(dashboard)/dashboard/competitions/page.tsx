@@ -557,7 +557,7 @@ export default function CompetitionsPage() {
                 <div className="col-span-2 font-mono text-[11px] text-text-secondary flex items-center gap-1.5 tabular-nums">
                   {comp.submission_deadline ? (
                     (() => {
-                      const urgency = getDeadlineUrgency(comp.submission_deadline);
+                      const urgency = getDeadlineUrgency(comp.submission_deadline, comp.status);
                       return (
                         <span
                           className={`text-[10px] leading-none font-mono px-2 py-[3px] rounded-full inline-flex items-center gap-1 ${urgency.pillClassName}`}

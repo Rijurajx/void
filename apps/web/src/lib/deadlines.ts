@@ -1,4 +1,4 @@
-export type DeadlineTone = "red" | "yellow" | "green";
+export type DeadlineTone = "red" | "yellow" | "green" | "ice";
 
 export interface DeadlineUrgency {
   daysLeft: number;
@@ -7,7 +7,19 @@ export interface DeadlineUrgency {
   pillClassName: string;
 }
 
-export function getDeadlineUrgency(isoDate: string): DeadlineUrgency {
+const FROZEN_STATUSES = new Set(["submitted", "finalist", "winner", "completed"]);
+
+export function getDeadlineUrgency(isoDate: string, status?: string | null): DeadlineUrgency {
+  if (status && FROZEN_STATUSES.has(status.toLowerCase())) {
+    return {
+      daysLeft: 0,
+      label: "Frozen",
+      tone: "ice",
+      pillClassName:
+        "bg-sky-400/15 text-sky-300 border border-sky-400/35",
+    };
+  }
+
   const targetMs = new Date(isoDate).getTime();
   const diffMs = targetMs - Date.now();
   const daysLeft = Math.floor(diffMs / (1000 * 60 * 60 * 24));
