@@ -10,6 +10,7 @@ from src.core.config import settings
 from src.core.database import async_session_maker
 from src.api.v1.router import api_v1_router
 from src.api.v1.mcp import router as mcp_root_router
+from src.api.v1.oauth import router as oauth_root_router
 from src.services.scheduling_service import SchedulingService
 
 logger = logging.getLogger(__name__)
@@ -97,3 +98,4 @@ async def health_check():
 # Mount API V1
 app.include_router(api_v1_router, prefix=settings.API_V1_PREFIX)
 app.include_router(mcp_root_router)
+app.include_router(oauth_root_router)

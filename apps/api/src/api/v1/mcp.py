@@ -12,15 +12,17 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy.orm.attributes import flag_modified
 
 from src.api.deps import (
+    _resolve_pat_user,
     get_authorization_service,
-    get_current_user,
     get_workspace_service,
 )
 from src.api.v1.researches import ensure_researches_table
 from src.core.config import settings
 from src.core.database import get_db
+from src.core.security import decode_mcp_oauth_token, decode_token
 from src.models.access_grant import ResourceAccessGrant
 from src.models.competition import Competition, CompetitionRound, CompetitionTrack
+from src.models.oauth import OAuthToken
 from src.models.project import Project
 from src.models.research import Research
 from src.models.task import Task, TaskAssignee
@@ -30,6 +32,13 @@ from src.schemas.competition import CompetitionCreate
 from src.services.authorization_service import AuthorizationService
 from src.services.competition_service import CompetitionService
 from src.services.markdown_service import markdown_to_html
+from src.services.oauth_service import (
+    MCP_SCOPES,
+    TOOL_REQUIRED_SCOPE,
+    enforce_rate_limit,
+    ensure_oauth_tables,
+    record_mcp_audit,
+)
 from src.services.workspace_service import WorkspaceService
 
 router = APIRouter(tags=["MCP"])
@@ -742,6 +751,110 @@ async def _execute_tool(
     raise HTTPException(status_code=400, detail=f"Unknown MCP tool: {name}")
 
 
+class McpAuthContext:
+    def __init__(
+        self,
+        user: User,
+        auth_method: str,
+        scopes: set[str],
+        client_id: Optional[str] = None,
+        pinned_workspace_id: Optional[uuid.UUID] = None,
+    ):
+        self.user = user
+        self.auth_method = auth_method
+        self.scopes = scopes
+        self.client_id = client_id
+        self.pinned_workspace_id = pinned_workspace_id
+
+
+def _base_url(request: Request) -> str:
+    proto = request.headers.get("x-forwarded-proto") or request.url.scheme
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
+    return f"{proto}://{host}".rstrip("/")
+
+
+async def _authenticate_mcp_request(request: Request, db: AsyncSession) -> McpAuthContext:
+    base = _base_url(request)
+    www_auth = f'Bearer resource_metadata="{base}/.well-known/oauth-protected-resource/mcp"'
+
+    auth_hdr = request.headers.get("authorization") or ""
+    raw_token: Optional[str] = None
+    if auth_hdr.lower().startswith("bearer "):
+        raw_token = auth_hdr.split(" ", 1)[1].strip()
+    elif request.headers.get("x-api-key"):
+        raw_token = request.headers.get("x-api-key", "").strip()
+
+    if not raw_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required",
+            headers={"WWW-Authenticate": www_auth},
+        )
+
+    # 1. Backward-compatible Personal Access Token (PAT)
+    if raw_token.startswith("void_pat_"):
+        user = await _resolve_pat_user(raw_token, db)
+        if not user:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid or revoked PAT",
+                headers={"WWW-Authenticate": www_auth},
+            )
+        return McpAuthContext(user=user, auth_method="pat", scopes=set(MCP_SCOPES.keys()))
+
+    # 2. OAuth 2.1 MCP Access Token (with strict audience & revocation checks)
+    expected_audiences = [f"{base}/mcp", f"{base}/api/v1/mcp", base]
+    try:
+        payload = decode_mcp_oauth_token(raw_token, expected_audiences=expected_audiences)
+        await ensure_oauth_tables()
+        jti = payload.get("jti")
+        if jti:
+            tok_row = (
+                await db.execute(select(OAuthToken).where(OAuthToken.jti == jti))
+            ).scalar_one_or_none()
+            if tok_row and tok_row.revoked_at is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="OAuth token has been revoked",
+                    headers={"WWW-Authenticate": www_auth},
+                )
+        user_id = uuid.UUID(payload["sub"])
+        user = await db.get(User, user_id)
+        if not user or not user.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="User not found or inactive",
+                headers={"WWW-Authenticate": www_auth},
+            )
+        scopes = {s for s in str(payload.get("scope") or "").split() if s in MCP_SCOPES}
+        pinned_ws = uuid.UUID(payload["workspace_id"]) if payload.get("workspace_id") else None
+        return McpAuthContext(
+            user=user,
+            auth_method="oauth",
+            scopes=scopes,
+            client_id=payload.get("client_id"),
+            pinned_workspace_id=pinned_ws,
+        )
+    except HTTPException:
+        raise
+    except Exception:
+        # 3. Fallback: standard VOID user JWT (for internal/testing compatibility)
+        try:
+            payload = decode_token(raw_token)
+            if payload.get("type") == "mcp_oauth":
+                raise ValueError("Audience mismatch")
+            user = await db.get(User, uuid.UUID(payload["sub"]))
+            if not user or not user.is_active:
+                raise ValueError("Inactive user")
+            return McpAuthContext(user=user, auth_method="jwt", scopes=set(MCP_SCOPES.keys()))
+        except Exception:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Invalid or expired bearer token",
+                headers={"WWW-Authenticate": www_auth},
+            )
+
+
 @router.get("/mcp")
 async def mcp_info():
     """Discovery endpoint for Streamable HTTP MCP clients."""
@@ -756,12 +869,14 @@ async def mcp_info():
 @router.post("/mcp")
 async def mcp_endpoint(
     request: Request,
-    current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
     authz: Annotated[AuthorizationService, Depends(get_authorization_service)],
     ws_service: Annotated[WorkspaceService, Depends(get_workspace_service)],
 ):
-    """Stateless Streamable HTTP MCP (JSON-RPC 2.0) endpoint authenticated per user."""
+    """Stateless Streamable HTTP MCP (JSON-RPC 2.0) endpoint with OAuth 2.1 + PAT auth."""
+    auth_ctx = await _authenticate_mcp_request(request, db)
+    enforce_rate_limit(f"mcp:{auth_ctx.user.id}", limit=120, window_seconds=60)
+
     body = await request.json()
     req_id = body.get("id")
     method = body.get("method")
@@ -787,15 +902,83 @@ async def mcp_endpoint(
         )
 
     if method == "tools/list":
-        return JSONResponse({"jsonrpc": "2.0", "id": req_id, "result": {"tools": MCP_TOOLS}})
+        visible_tools = [
+            t for t in MCP_TOOLS if TOOL_REQUIRED_SCOPE.get(t["name"], "workspaces:read") in auth_ctx.scopes
+        ]
+        return JSONResponse({"jsonrpc": "2.0", "id": req_id, "result": {"tools": visible_tools}})
 
     if method == "tools/call":
+        import json
+
         tool_name = params.get("name")
         tool_args = params.get("arguments") or {}
-        try:
-            import json
+        req_scope = TOOL_REQUIRED_SCOPE.get(tool_name)
+        ws_uuid: Optional[uuid.UUID] = None
+        if isinstance(tool_args, dict) and tool_args.get("workspace_id"):
+            try:
+                ws_uuid = uuid.UUID(str(tool_args["workspace_id"]))
+            except ValueError:
+                ws_uuid = None
 
-            result = await _execute_tool(tool_name, tool_args, current_user, db, authz, ws_service)
+        if req_scope and req_scope not in auth_ctx.scopes:
+            await record_mcp_audit(
+                db,
+                user_id=auth_ctx.user.id,
+                client_id=auth_ctx.client_id,
+                auth_method=auth_ctx.auth_method,
+                workspace_id=ws_uuid,
+                action=f"mcp.tool.{tool_name}",
+                status_val="denied",
+                detail={"missing_scope": req_scope},
+            )
+            return JSONResponse(
+                {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "result": {
+                        "content": [{"type": "text", "text": f"Insufficient OAuth scope: '{req_scope}' is required."}],
+                        "isError": True,
+                    },
+                },
+                status_code=status.HTTP_403_FORBIDDEN,
+                headers={"WWW-Authenticate": f'Bearer error="insufficient_scope", scope="{req_scope}"'},
+            )
+
+        if auth_ctx.pinned_workspace_id and ws_uuid and ws_uuid != auth_ctx.pinned_workspace_id:
+            await record_mcp_audit(
+                db,
+                user_id=auth_ctx.user.id,
+                client_id=auth_ctx.client_id,
+                auth_method=auth_ctx.auth_method,
+                workspace_id=ws_uuid,
+                action=f"mcp.tool.{tool_name}",
+                status_val="denied",
+                detail={"reason": "workspace_scope_mismatch"},
+            )
+            return JSONResponse(
+                {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "result": {
+                        "content": [{"type": "text", "text": "This OAuth authorization is restricted to a different workspace."}],
+                        "isError": True,
+                    },
+                }
+            )
+
+        try:
+            result = await _execute_tool(tool_name, tool_args, auth_ctx.user, db, authz, ws_service)
+            if tool_name == "list_workspaces" and auth_ctx.pinned_workspace_id and isinstance(result, list):
+                result = [w for w in result if w.get("id") == str(auth_ctx.pinned_workspace_id)]
+            await record_mcp_audit(
+                db,
+                user_id=auth_ctx.user.id,
+                client_id=auth_ctx.client_id,
+                auth_method=auth_ctx.auth_method,
+                workspace_id=ws_uuid or auth_ctx.pinned_workspace_id,
+                action=f"mcp.tool.{tool_name}",
+                status_val="success",
+            )
             return JSONResponse(
                 {
                     "jsonrpc": "2.0",
@@ -807,6 +990,16 @@ async def mcp_endpoint(
                 }
             )
         except HTTPException as exc:
+            await record_mcp_audit(
+                db,
+                user_id=auth_ctx.user.id,
+                client_id=auth_ctx.client_id,
+                auth_method=auth_ctx.auth_method,
+                workspace_id=ws_uuid,
+                action=f"mcp.tool.{tool_name}",
+                status_val="denied" if exc.status_code in (401, 403) else "error",
+                detail={"status_code": exc.status_code, "detail": str(exc.detail)},
+            )
             return JSONResponse(
                 {
                     "jsonrpc": "2.0",
@@ -818,6 +1011,16 @@ async def mcp_endpoint(
                 }
             )
         except Exception as exc:
+            await record_mcp_audit(
+                db,
+                user_id=auth_ctx.user.id,
+                client_id=auth_ctx.client_id,
+                auth_method=auth_ctx.auth_method,
+                workspace_id=ws_uuid,
+                action=f"mcp.tool.{tool_name}",
+                status_val="error",
+                detail={"error": str(exc)},
+            )
             return JSONResponse(
                 {
                     "jsonrpc": "2.0",

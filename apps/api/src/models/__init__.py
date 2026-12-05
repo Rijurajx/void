@@ -23,6 +23,7 @@ from src.models.ai_gate import AiGateAttempt
 from src.models.research import Research
 from src.models.user_preference import UserPreference
 from src.models.api_token import UserApiToken
+from src.models.oauth import OAuthClient, OAuthAuthorizationCode, OAuthToken, McpAuditLog
 
 __all__ = [
     "Base",
@@ -33,6 +34,10 @@ __all__ = [
     "Research",
     "UserPreference",
     "UserApiToken",
+    "OAuthClient",
+    "OAuthAuthorizationCode",
+    "OAuthToken",
+    "McpAuditLog",
     "User",
     "AuthIdentity",
     "PrivateMemberCredential",

@@ -83,3 +83,22 @@ flowchart TD
 - **Session Secrets**: Generated using `secrets.token_urlsafe(32)` (256-bit entropy).
 - **JWT Signatures**: Ed25519 (EdDSA) or RS256 with key rotation support.
 - **CSRF Protection**: Double-submit cookie with cryptographically bound token on mutating methods (`POST`, `PUT`, `PATCH`, `DELETE`).
+
+---
+
+## 5. MCP OAuth 2.1 (PKCE S256) & Personal Access Tokens (PATs)
+
+VOID's stateless Streamable HTTP MCP endpoint (`/mcp`) supports both **OAuth 2.1** (for ChatGPT custom MCP plugins and compliant MCP clients) and **PATs (`void_pat_...`)** (for Claude Desktop, Cursor, and CLI tools):
+
+- **Discovery**:
+  - `GET /.well-known/oauth-protected-resource/mcp` (RFC 9728)
+  - `GET /.well-known/oauth-authorization-server` (RFC 8414)
+  - Unauthenticated `/mcp` requests return `401 Unauthorized` with `WWW-Authenticate: Bearer resource_metadata="..."`.
+- **Client Registration**:
+  - Dynamic Client Registration (`POST /oauth/register`, RFC 7591)
+  - Client ID Metadata Documents (CIMD) for `https://` `client_id` URLs (SSRF-guarded)
+- **Authorization & Consent**:
+  - `GET /oauth/authorize` redirects to VOID's Next.js consent UI (`/oauth/consent`), integrating with VOID login/Google OAuth and allowing per-workspace pinning and granular scope selection (`workspaces:read`, `projects:read/write`, `competitions:read/write`, `tasks:read/write`, `researches:read/write`, `share:write`).
+- **Tokens, Revocation & Audit**:
+  - PKCE `S256` verified in constant time; single-use 5-minute authorization codes; 1-hour audience-bound JWT access tokens (`type="mcp_oauth"`) with `jti` revocation check; 30-day rotating refresh tokens (`POST /oauth/token`, `POST /oauth/revoke`).
+  - Rate-limited and logged to `mcp_audit_logs`, with full CapBAC enforcement on every tool call.

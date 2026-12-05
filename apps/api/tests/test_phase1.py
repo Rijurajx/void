@@ -337,3 +337,57 @@ def test_mcp_tools_and_markdown_service():
     assert "<h1>Title</h1>" in html_out
     assert "<strong>Bold</strong>" in html_out
     assert "<code>code</code>" in html_out
+
+
+async def test_mcp_oauth_discovery_and_pkce_security():
+    """Verify OAuth 2.1 discovery endpoints, 401 challenge, PKCE S256, audience binding, and tool scopes."""
+    import base64
+    import hashlib
+    import jwt as pyjwt
+    from httpx import ASGITransport, AsyncClient
+    from src.main import app
+    from src.core.security import create_mcp_oauth_access_token, decode_mcp_oauth_token, verify_pkce_s256
+    from src.api.v1.mcp import MCP_TOOLS
+    from src.services.oauth_service import TOOL_REQUIRED_SCOPE
+
+    # Every MCP tool must have a mapped granular permission scope
+    for tool in MCP_TOOLS:
+        assert tool["name"] in TOOL_REQUIRED_SCOPE
+
+    # PKCE S256 verification
+    verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
+    challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest()).rstrip(b"=").decode("ascii")
+    assert verify_pkce_s256(verifier, challenge) is True
+    assert verify_pkce_s256("wrong-verifier", challenge) is False
+
+    # Audience-bound OAuth JWT validation
+    tok = create_mcp_oauth_access_token(
+        subject=str(uuid.uuid4()),
+        client_id="void_cli_test",
+        scope="workspaces:read projects:read",
+        audience="https://void-omega-nine.vercel.app/mcp",
+        jti="jti_123",
+    )
+    decoded = decode_mcp_oauth_token(tok, ["https://void-omega-nine.vercel.app/mcp"])
+    assert decoded["scope"] == "workspaces:read projects:read"
+    with pytest.raises(pyjwt.InvalidAudienceError):
+        decode_mcp_oauth_token(tok, ["https://evil.example.com/mcp"])
+
+    # Live ASGI discovery & unauthenticated 401 challenge
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="https://void-omega-nine.vercel.app") as client:
+        prm = await client.get("/.well-known/oauth-protected-resource/mcp")
+        assert prm.status_code == 200
+        prm_json = prm.json()
+        assert prm_json["resource"] == "https://void-omega-nine.vercel.app/mcp"
+        assert "https://void-omega-nine.vercel.app" in prm_json["authorization_servers"]
+
+        asm = await client.get("/.well-known/oauth-authorization-server")
+        assert asm.status_code == 200
+        asm_json = asm.json()
+        assert asm_json["code_challenge_methods_supported"] == ["S256"]
+        assert asm_json["client_id_metadata_document_supported"] is True
+        assert asm_json["registration_endpoint"].endswith("/oauth/register")
+
+        unauth_mcp = await client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "initialize"})
+        assert unauth_mcp.status_code == 401
+        assert "resource_metadata=" in unauth_mcp.headers.get("www-authenticate", "")
