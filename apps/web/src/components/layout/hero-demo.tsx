@@ -5,7 +5,9 @@ import {
   AlertTriangle,
   ArrowRight,
   Bell,
+  BookOpen,
   Bot,
+  Braces,
   Calendar,
   CalendarClock,
   CheckCircle2,
@@ -23,6 +25,7 @@ import {
   Search,
   Send,
   Settings,
+  Share2,
   Shield,
   StickyNote,
   Trophy,
@@ -41,6 +44,7 @@ type DemoSection =
   | "void"
   | "profile"
   | "projects"
+  | "researches"
   | "competitions"
   | "members"
   | "settings";
@@ -119,6 +123,7 @@ const DEMO_STICKY_NOTES = [
 
 export function HeroDemo() {
   const [section, setSection] = useState<DemoSection>("command");
+  const [conflictDismissed, setConflictDismissed] = useState(false);
   const [tasks, setTasks] = useState<DemoTask[]>(INITIAL_TASKS);
   const [expandedMember, setExpandedMember] = useState<string>("Riju (You)");
   const [calMode, setCalMode] = useState<"month" | "agenda">("month");
@@ -295,6 +300,7 @@ export function HeroDemo() {
                 <div className="text-[12px] font-semibold text-white px-2 mb-1.5">Workspace</div>
                 <div className="space-y-0.5">
                   {navItem("projects", "Projects", FolderKanban)}
+                  {navItem("researches", "Researches", BookOpen)}
                   {navItem("competitions", "Hackathons & Events", Trophy)}
                 </div>
               </div>
@@ -344,20 +350,96 @@ export function HeroDemo() {
                 </div>
 
                 {/* Conflict Banner */}
-                <div className="p-3 rounded-[8px] border border-[#272729] bg-[#101011] flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2 text-xs text-text-primary min-w-0">
-                    <AlertTriangle className="w-3.5 h-3.5 text-semantic-warning flex-shrink-0" />
-                    <span className="truncate">
-                      48h Deadline Spike: Deck the Pixels Round 2 &amp; Prototype Freeze overlap
+                {!conflictDismissed ? (
+                  <div className="p-3 rounded-[8px] border border-[#272729] bg-[#101011] flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 text-xs text-text-primary min-w-0">
+                      <AlertTriangle className="w-3.5 h-3.5 text-semantic-warning flex-shrink-0" />
+                      <span className="truncate">
+                        48h Deadline Spike: Deck the Pixels Round 2 &amp; Prototype Freeze overlap
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 flex-shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setConflictDismissed(true)}
+                        className="text-[10px] font-mono px-2 py-0.5 rounded border border-[#272729] bg-[#141416] text-text-secondary hover:text-white transition-colors"
+                      >
+                        Mark read
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSection("calendar")}
+                        className="text-[11px] font-mono text-text-secondary hover:text-white"
+                      >
+                        Calendar →
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="px-3 py-2 rounded-[8px] border border-[#1f1f22] bg-[#0b0b0c] flex items-center justify-between text-[11px] font-mono text-text-muted">
+                    <span>Warnings marked as read</span>
+                    <button
+                      type="button"
+                      onClick={() => setConflictDismissed(false)}
+                      className="text-text-secondary hover:text-white underline underline-offset-2"
+                    >
+                      Restore
+                    </button>
+                  </div>
+                )}
+
+                {/* My Board (macOS-style monochromatic folders) */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-mono uppercase tracking-wider text-text-muted">
+                      My Board
+                    </span>
+                    <span className="text-[10px] font-mono text-text-muted">
+                      Pinned Shortcuts
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setSection("calendar")}
-                    className="text-[11px] font-mono text-text-secondary hover:text-white flex-shrink-0"
-                  >
-                    Calendar →
-                  </button>
+                  <div className="grid grid-cols-3 gap-2.5">
+                    {(
+                      [
+                        {
+                          label: "void-core",
+                          kind: "Project",
+                          Icon: FolderKanban,
+                          target: "projects" as DemoSection,
+                        },
+                        {
+                          label: "CapBAC Spec v2",
+                          kind: "Research",
+                          Icon: BookOpen,
+                          target: "researches" as DemoSection,
+                        },
+                        {
+                          label: "Deck the Pixels",
+                          kind: "Event",
+                          Icon: Trophy,
+                          target: "competitions" as DemoSection,
+                        },
+                      ] as const
+                    ).map(({ label, kind, Icon, target }) => (
+                      <button
+                        key={label}
+                        type="button"
+                        onClick={() => setSection(target)}
+                        className="group flex flex-col items-center text-center focus:outline-none"
+                      >
+                        <div className="w-full relative pt-2">
+                          <div className="w-9 h-2 rounded-t-[4px] bg-[#1c1c20] border border-b-0 border-[#272729] ml-1.5 group-hover:bg-[#232328] transition-colors" />
+                          <div className="w-full h-14 rounded-[7px] rounded-tl-[2px] border border-[#272729] bg-[#121214] group-hover:bg-[#17171a] group-hover:border-[#3a3a3f] transition-colors flex items-center justify-center">
+                            <Icon className="w-4 h-4 text-text-secondary group-hover:text-white transition-colors" />
+                          </div>
+                        </div>
+                        <span className="mt-1.5 text-[11px] font-medium text-white truncate max-w-full">
+                          {label}
+                        </span>
+                        <span className="text-[9px] font-mono text-text-muted">{kind}</span>
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 {/* 2x2 Fixed-Height Scrollable Grid */}
@@ -447,6 +529,28 @@ export function HeroDemo() {
                         </div>
                         <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-full bg-semantic-danger/15 text-semantic-danger border border-semantic-danger/30 flex-shrink-0">
                           3d left
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSection("competitions")}
+                        className="w-full px-2.5 py-2 rounded-[5px] border border-[#1f1f22] bg-[#141416] hover:bg-[#1a1a1d] flex items-center justify-between gap-2 text-left"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-[11px] text-white truncate">
+                            Kiroween 2026 — Submitted
+                          </div>
+                          <div className="text-[9px] font-mono text-text-muted">Dec 4, 2026</div>
+                        </div>
+                        <span
+                          className="text-[9px] font-mono px-1.5 py-0.5 rounded-full border flex-shrink-0"
+                          style={{
+                            backgroundColor: "rgba(56, 189, 248, 0.16)",
+                            color: "#7dd3fc",
+                            borderColor: "rgba(56, 189, 248, 0.35)",
+                          }}
+                        >
+                          Frozen
                         </span>
                       </button>
                       <button
@@ -859,23 +963,40 @@ export function HeroDemo() {
 
             {section === "competitions" && (
               <div className="space-y-4">
-                <div className="pb-3 border-b border-[#1f1f22] flex items-center justify-between">
+                <div className="pb-3 border-b border-[#1f1f22] flex items-center justify-between gap-2">
                   <div>
                     <div className="text-base font-medium text-white">Deck the Pixels</div>
                     <div className="text-[11px] font-mono text-text-muted">
                       Online · $25,000 Prize Pool · Linked to void-core
                     </div>
                   </div>
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-semantic-danger/15 text-semantic-danger border border-semantic-danger/30">
-                    3d left
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded border border-[#272729] bg-[#101011] text-text-secondary">
+                      <Share2 className="w-2.5 h-2.5" /> Share
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded border border-[#272729] bg-[#101011] text-text-secondary">
+                      <Braces className="w-2.5 h-2.5" /> Copy &amp; Go
+                    </span>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-semantic-danger/15 text-semantic-danger border border-semantic-danger/30">
+                      3d left
+                    </span>
+                  </div>
                 </div>
 
                 <div className="space-y-2">
                   <div className="text-xs font-medium text-white">Competition Rounds</div>
                   <div className="p-2.5 rounded-[6px] border border-[#272729] bg-[#101011] flex items-center justify-between text-xs">
-                    <span className="text-white">1. Idea &amp; Pitch Deck</span>
-                    <span className="text-[10px] font-mono text-semantic-success">completed</span>
+                    <span className="text-white">1. Idea &amp; Pitch Deck (Submitted)</span>
+                    <span
+                      className="text-[10px] font-mono px-2 py-0.5 rounded-full border"
+                      style={{
+                        backgroundColor: "rgba(56, 189, 248, 0.16)",
+                        color: "#7dd3fc",
+                        borderColor: "rgba(56, 189, 248, 0.35)",
+                      }}
+                    >
+                      Frozen
+                    </span>
                   </div>
                   <div className="p-2.5 rounded-[6px] border border-[#272729] bg-[#101011] flex items-center justify-between text-xs">
                     <span className="text-white">2. Prototype Freeze</span>
@@ -897,6 +1018,52 @@ export function HeroDemo() {
                     <span>Frozen Submission Snapshot v1.0</span>
                   </div>
                   <span className="font-mono text-[10px] text-text-muted">sha256:9f84a2c...</span>
+                </div>
+              </div>
+            )}
+
+            {section === "researches" && (
+              <div className="space-y-4">
+                <div className="pb-3 border-b border-[#1f1f22] flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-base font-medium text-white">CapBAC &amp; DAG Inheritance</div>
+                    <div className="text-[11px] font-mono text-text-muted">
+                      Multi-Page Research Canvas · Markdown Auto-Parsed · 2 Pages
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded border border-[#272729] bg-[#101011] text-text-secondary">
+                      <Share2 className="w-2.5 h-2.5" /> Share Link
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded border border-[#272729] bg-[#101011] text-text-secondary">
+                      <Braces className="w-2.5 h-2.5" /> JSON
+                    </span>
+                  </div>
+                </div>
+
+                {/* Google Docs-style Page 1 */}
+                <div className="rounded-[8px] border border-[#272729] bg-[#0d0d0f] p-4 space-y-2.5">
+                  <div className="flex items-center justify-between text-[9px] font-mono uppercase tracking-wider text-text-muted border-b border-[#1f1f22] pb-1.5">
+                    <span>Page 1 · Abstract &amp; Capability Model</span>
+                    <span>WYSIWYG Rich Text</span>
+                  </div>
+                  <div className="text-sm font-semibold text-white">
+                    1. Cascading Revocation over Directed Acyclic Graphs
+                  </div>
+                  <p className="text-[11px] text-text-secondary leading-relaxed">
+                    Every workspace resource inherits capability grants along a strict DAG. Revoking a parent capability immediately invalidates downstream delegated tokens without scanning unrelated tenant partitions.
+                  </p>
+                  <div className="p-2 rounded-[5px] border border-[#1f1f22] bg-[#121214] text-[10px] font-mono text-text-secondary">
+                    mcp_scope: read:projects write:researches · OAuth 2.1 PKCE (S256)
+                  </div>
+                </div>
+
+                {/* Page 2 preview */}
+                <div className="rounded-[8px] border border-[#272729] bg-[#0d0d0f] p-3 flex items-center justify-between text-[11px]">
+                  <span className="text-text-secondary font-mono">
+                    Page 2 · Benchmark Evaluation &amp; Citations
+                  </span>
+                  <span className="text-[10px] font-mono text-text-muted">Allowlist: 2 emails</span>
                 </div>
               </div>
             )}
@@ -1020,6 +1187,7 @@ export function HeroDemo() {
                   {(
                     [
                       ["Project", "void-core", "projects"],
+                      ["Research", "CapBAC & DAG Inheritance", "researches"],
                       ["Competition", "Deck the Pixels", "competitions"],
                       ["Task", "Wire round-wise deadline urgency pills", "tasks"],
                       ["Agent", "Ask Void", "void"],

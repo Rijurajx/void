@@ -6,31 +6,31 @@ import { ArrowRight } from "lucide-react";
 
 const CHANGELOG_ITEMS = [
   {
-    date: "PHASE 04",
-    title: "SSRF-guarded URL ingestion",
+    date: "PHASE 08",
+    title: "Remote MCP OAuth 2.1 server",
     summary:
-      "Extract hackathon deadlines, tracks, and rounds from any public URL or pasted announcement into staged diff proposals.",
+      "Connect ChatGPT, Claude, and Cursor via PKCE (S256), DCR/CIMD discovery, scoped workspace tokens, and PAT compatibility.",
     active: true,
   },
   {
-    date: "PHASE 03",
-    title: "Unified calendar & urgency pills",
+    date: "PHASE 07",
+    title: "Multi-page Researches & Share Briefs",
     summary:
-      "Project tasks, round deadlines, and custom milestones with conflict detection and PostgreSQL-backed reminders.",
+      "Google Docs-style paginated WYSIWYG canvas with Markdown auto-parsing and public or email-allowlisted shareable links.",
     active: false,
   },
   {
-    date: "PHASE 02",
-    title: "Frozen SHA-256 submissions",
+    date: "PHASE 06",
+    title: "My Board, Frozen tags & alerts",
     summary:
-      "Capture immutable competition snapshots and inherit project permissions automatically via CapBAC DAGs.",
+      "macOS-style folder shortcuts for pinned items, ice-blue Frozen tags for submitted events, and dismissible conflict warnings.",
     active: false,
   },
   {
-    date: "PHASE 01",
-    title: "Zero-trust workspace isolation",
+    date: "PHASE 05",
+    title: "JSON Import, Copy & Go & Role Transfer",
     summary:
-      "Scoped private member identities, strict viewer/editor/maintainer grants, and multi-tab session isolation.",
+      "Structured JSON ingestion with private per-user LLM links, co-owner capability grants, and workspace ownership transfer.",
     active: false,
   },
 ];
@@ -216,8 +216,9 @@ export default function HomePage() {
               <div className="md:col-span-7 space-y-4">
                 <p className="text-sm sm:text-base text-[#8a8f98] max-w-xl leading-relaxed">
                   Track every round-wise hackathon cutoff, project milestone, and member task in
-                  one place. Color-coded urgency pills (&lt;7d red, &lt;14d yellow, 14d+ green)
-                  keep critical deadlines impossible to miss.
+                  one place. Color-coded urgency pills (&lt;7d red, &lt;14d yellow, 14d+ green),
+                  ice-blue Frozen tags for submitted events, dismissible conflict alerts, and
+                  My Board folder shortcuts keep critical work front and center.
                 </p>
                 <Link
                   href="/register"
@@ -249,6 +250,19 @@ export default function HomePage() {
                     <span className="text-white">Demo Day Pitch</span>
                     <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-semantic-success/15 text-semantic-success border border-semantic-success/30">
                       19d left
+                    </span>
+                  </div>
+                  <div className="px-3 py-2 rounded-[6px] border border-[#1f1f22] bg-[#0b0b0c] flex items-center justify-between text-xs">
+                    <span className="text-white">Kiroween 2026 (Submitted)</span>
+                    <span
+                      className="text-[10px] font-mono px-2 py-0.5 rounded-full border"
+                      style={{
+                        backgroundColor: "rgba(56, 189, 248, 0.16)",
+                        color: "#7dd3fc",
+                        borderColor: "rgba(56, 189, 248, 0.35)",
+                      }}
+                    >
+                      Frozen
                     </span>
                   </div>
                 </div>
@@ -316,11 +330,63 @@ export default function HomePage() {
                 <div className="text-[11px] font-mono text-[#6e727a]">CapBAC: competition.read</div>
               </div>
               <div className="p-5 rounded-[12px] border border-[#272729] bg-[#101011] space-y-2.5">
-                <div className="text-[11px] font-mono text-[#6e727a]">FREE CHAT + LOCAL HISTORY</div>
+                <div className="text-[11px] font-mono text-[#6e727a]">REMOTE MCP · OAUTH 2.1</div>
                 <div className="text-xs text-white font-medium">
-                  Multi-chat browser storage with automatic quota alerts and model fallback.
+                  Connect ChatGPT, Claude, or Cursor via PKCE (S256), DCR/CIMD, or scoped PATs.
                 </div>
-                <div className="text-[11px] font-mono text-[#6e727a]">Gemini 3 Flash / 3.5 / 4</div>
+                <div className="text-[11px] font-mono text-[#6e727a]">read/write:projects · tasks · researches</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Section 5.5: Researches Canvas, Shareable Briefs & Copy & Go JSON */}
+        <section id="workspace-os" className="py-20 sm:py-24 border-t border-[#1f1f22] px-4 sm:px-6">
+          <div className="max-w-6xl mx-auto space-y-12">
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
+              <div className="md:col-span-5">
+                <h2 className="text-3xl sm:text-4xl font-medium tracking-[-0.025em] text-white leading-tight">
+                  Researches, briefs,<br />and zero-friction MCP
+                </h2>
+              </div>
+              <div className="md:col-span-7 space-y-4">
+                <p className="text-sm sm:text-base text-[#8a8f98] max-w-xl leading-relaxed">
+                  Author multi-page technical specs in a Google Docs-style WYSIWYG canvas with
+                  automatic Markdown parsing. Publish unique shareable brief links (public or
+                  email-allowlisted), import structured JSON with Copy &amp; Go, or grant
+                  co-owner permissions across your team.
+                </p>
+                <Link
+                  href="/register"
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-white hover:text-zinc-300 transition-colors"
+                >
+                  <span>Open your workspace</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="p-5 rounded-[12px] border border-[#272729] bg-[#101011] space-y-2.5">
+                <div className="text-[11px] font-mono text-[#6e727a]">MULTI-PAGE RESEARCHES</div>
+                <div className="text-xs text-white font-medium">
+                  Paginated WYSIWYG editor with live Markdown auto-parsing and structured JSON export.
+                </div>
+                <div className="text-[11px] font-mono text-[#6e727a]">Tiptap v2 · Copy &amp; Go LLM</div>
+              </div>
+              <div className="p-5 rounded-[12px] border border-[#272729] bg-[#101011] space-y-2.5">
+                <div className="text-[11px] font-mono text-[#6e727a]">SHAREABLE BRIEFS</div>
+                <div className="text-xs text-white font-medium">
+                  Unique read-only links for Projects, Hackathons, and Researches with multi-email allowlists.
+                </div>
+                <div className="text-[11px] font-mono text-[#6e727a]">Public or Email-Gated</div>
+              </div>
+              <div className="p-5 rounded-[12px] border border-[#272729] bg-[#101011] space-y-2.5">
+                <div className="text-[11px] font-mono text-[#6e727a]">CO-OWNER &amp; MCP ACCESS</div>
+                <div className="text-xs text-white font-medium">
+                  Promote members to Co-Owner, transfer ownership safely, and authorize external AI clients.
+                </div>
+                <div className="text-[11px] font-mono text-[#6e727a]">OAuth 2.1 PKCE · CapBAC DAG</div>
               </div>
             </div>
           </div>
