@@ -30,6 +30,7 @@ MCP_SCOPES: Dict[str, str] = {
     "researches:read": "Read research papers and document pages",
     "researches:write": "Create, update, and rectify research papers",
     "share:write": "Create and configure shareable links for briefs and research papers",
+    "offline_access": "Maintain persistent access via refresh tokens",
 }
 
 TOOL_REQUIRED_SCOPE: Dict[str, str] = {

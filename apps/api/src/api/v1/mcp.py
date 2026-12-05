@@ -856,8 +856,12 @@ async def _authenticate_mcp_request(request: Request, db: AsyncSession) -> McpAu
 
 
 @router.get("/mcp")
-async def mcp_info():
-    """Discovery endpoint for Streamable HTTP MCP clients."""
+async def mcp_info(
+    request: Request,
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Streamable HTTP MCP GET endpoint: enforces OAuth 401 challenge when unauthenticated."""
+    await _authenticate_mcp_request(request, db)
     return {
         "name": "void-os-mcp",
         "version": "1.0.0",

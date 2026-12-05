@@ -61,6 +61,8 @@ async def oauth_protected_resource_metadata(request: Request):
 
 
 @router.get("/.well-known/oauth-authorization-server")
+@router.get("/.well-known/oauth-authorization-server/mcp")
+@router.get("/.well-known/openid-configuration")
 async def oauth_authorization_server_metadata(request: Request):
     """RFC 8414 OAuth 2.1 Authorization Server Metadata with PKCE S256, DCR & CIMD."""
     base = _base_url(request)
