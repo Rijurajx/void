@@ -150,7 +150,7 @@ function EditablePageCanvas({
       {/* Subtle Google Docs Page Header */}
       <div
         className={`${
-          fullWidth ? "px-5 sm:px-8" : "px-5 sm:px-10"
+          fullWidth ? "px-4 sm:px-10" : "px-5 sm:px-10"
         } py-2.5 border-b border-border-subtle/70 bg-surface-secondary/20 flex items-center justify-between text-[11px] font-mono text-text-muted`}
       >
         <span>
@@ -185,7 +185,7 @@ function EditablePageCanvas({
       ) : (
         <div
           className={`void-doc-canvas min-h-[360px] sm:min-h-[680px] ${
-            fullWidth ? "px-5 py-6 sm:px-8 sm:py-8" : "px-6 py-8 sm:px-14 sm:py-12"
+            fullWidth ? "px-4 py-5 sm:px-10 sm:py-9" : "px-6 py-8 sm:px-14 sm:py-12"
           } text-[15px] leading-[1.75] text-text-primary`}
           dangerouslySetInnerHTML={{ __html: page.html || "<p></p>" }}
         />
