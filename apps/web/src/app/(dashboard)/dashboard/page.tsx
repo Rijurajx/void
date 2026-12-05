@@ -690,6 +690,7 @@ export default function DashboardPage() {
                     </div>
                     {urgency ? (
                       <span
+                        style={urgency.pillStyle}
                         className={`text-[10px] leading-none font-mono px-2 py-[3px] rounded-full flex-shrink-0 ${urgency.pillClassName}`}
                       >
                         {urgency.label}

@@ -560,6 +560,7 @@ export default function CompetitionsPage() {
                       const urgency = getDeadlineUrgency(comp.submission_deadline, comp.status);
                       return (
                         <span
+                          style={urgency.pillStyle}
                           className={`text-[10px] leading-none font-mono px-2 py-[3px] rounded-full inline-flex items-center gap-1 ${urgency.pillClassName}`}
                         >
                           <Clock className="w-2.5 h-2.5" />

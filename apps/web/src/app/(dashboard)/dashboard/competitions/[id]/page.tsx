@@ -948,6 +948,7 @@ export default function CompetitionDetailPage() {
                     <div className="flex items-center gap-2">
                       {urgency && (
                         <span
+                          style={urgency.pillStyle}
                           className={`text-[10px] font-mono px-1.5 py-0.5 rounded-full ${urgency.pillClassName}`}
                         >
                           {urgency.label}

@@ -1,3 +1,5 @@
+import type { CSSProperties } from "react";
+
 export type DeadlineTone = "red" | "yellow" | "green" | "ice";
 
 export interface DeadlineUrgency {
@@ -5,6 +7,7 @@ export interface DeadlineUrgency {
   label: string;
   tone: DeadlineTone;
   pillClassName: string;
+  pillStyle?: CSSProperties;
 }
 
 const FROZEN_STATUSES = new Set(["submitted", "finalist", "winner", "completed"]);
@@ -15,8 +18,12 @@ export function getDeadlineUrgency(isoDate: string, status?: string | null): Dea
       daysLeft: 0,
       label: "Frozen",
       tone: "ice",
-      pillClassName:
-        "bg-sky-400/15 text-sky-300 border border-sky-400/35",
+      pillClassName: "border",
+      pillStyle: {
+        backgroundColor: "rgba(56, 189, 248, 0.16)",
+        color: "#7dd3fc",
+        borderColor: "rgba(56, 189, 248, 0.45)",
+      },
     };
   }
 
