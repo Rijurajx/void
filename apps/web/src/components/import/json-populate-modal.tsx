@@ -484,7 +484,7 @@ export function JsonPopulateModal<T extends { name?: string }>({
                 </div>
 
                 {llmMenuOpen && (
-                  <div className="absolute right-0 mt-1.5 w-80 rounded-[10px] border border-border-primary bg-surface-elevated shadow-2xl p-3 z-50 space-y-2.5">
+                  <div className="fixed inset-x-4 top-24 z-[60] sm:inset-auto sm:absolute sm:right-0 sm:top-full sm:mt-1.5 sm:w-80 rounded-[10px] border border-border-primary bg-surface-elevated shadow-2xl p-3 space-y-2.5">
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-mono uppercase tracking-wider text-text-muted">
                         My LLM Links ({llmLinks.length}/5)
