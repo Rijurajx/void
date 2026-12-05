@@ -198,14 +198,34 @@ export default function ProjectDetailPage() {
 
   const loadAll = useCallback(async () => {
     if (!activeWorkspace || !projectId) return;
-    setLoading(true);
+    const projEp = `/projects/${projectId}?workspace_id=${activeWorkspace.id}`;
+    const progEp = `/projects/${projectId}/progress?workspace_id=${activeWorkspace.id}`;
+    const tasksEp = `/tasks?workspace_id=${activeWorkspace.id}&project_id=${projectId}`;
+    const pmEp = `/projects/${projectId}/members?workspace_id=${activeWorkspace.id}`;
+    const wmEp = `/workspaces/${activeWorkspace.id}/members`;
+
+    const cachedProj = ApiClient.getCached<ProjectDetail>(projEp);
+    if (cachedProj) {
+      setProject(cachedProj);
+      const cachedProg = ApiClient.getCached<ProgressData>(progEp);
+      const cachedTasks = ApiClient.getCached<TaskItem[]>(tasksEp);
+      const cachedPm = ApiClient.getCached<ResourceMember[]>(pmEp);
+      const cachedWm = ApiClient.getCached<WorkspaceMember[]>(wmEp);
+      if (cachedProg) setProgress(cachedProg);
+      if (cachedTasks) setTasks(cachedTasks);
+      if (cachedPm) setProjectMembers(cachedPm);
+      if (cachedWm) setWsMembers(cachedWm);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
       const [projRes, progRes, tasksRes, pmRes, wmRes] = await Promise.all([
-        ApiClient.request<ProjectDetail>(`/projects/${projectId}?workspace_id=${activeWorkspace.id}`),
-        ApiClient.request<ProgressData>(`/projects/${projectId}/progress?workspace_id=${activeWorkspace.id}`),
-        ApiClient.request<TaskItem[]>(`/tasks?workspace_id=${activeWorkspace.id}&project_id=${projectId}`),
-        ApiClient.request<ResourceMember[]>(`/projects/${projectId}/members?workspace_id=${activeWorkspace.id}`),
-        ApiClient.request<WorkspaceMember[]>(`/workspaces/${activeWorkspace.id}/members`),
+        ApiClient.request<ProjectDetail>(projEp),
+        ApiClient.request<ProgressData>(progEp),
+        ApiClient.request<TaskItem[]>(tasksEp),
+        ApiClient.request<ResourceMember[]>(pmEp),
+        ApiClient.request<WorkspaceMember[]>(wmEp),
       ]);
       if (projRes.success && projRes.data) {
         const p = projRes.data;

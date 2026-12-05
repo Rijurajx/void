@@ -181,13 +181,30 @@ export default function CompetitionDetailPage() {
 
   const loadAll = useCallback(async () => {
     if (!activeWorkspace || !compId) return;
-    setLoading(true);
+    const compEp = `/competitions/${compId}?workspace_id=${activeWorkspace.id}`;
+    const projEp = `/projects?workspace_id=${activeWorkspace.id}`;
+    const cmEp = `/competitions/${compId}/members?workspace_id=${activeWorkspace.id}`;
+    const wmEp = `/workspaces/${activeWorkspace.id}/members`;
+
+    const cachedComp = ApiClient.getCached<CompetitionDetail>(compEp);
+    if (cachedComp) {
+      setComp(cachedComp);
+      const cachedProj = ApiClient.getCached<WorkspaceProject[]>(projEp);
+      const cachedCm = ApiClient.getCached<ResourceMember[]>(cmEp);
+      const cachedWm = ApiClient.getCached<WorkspaceMember[]>(wmEp);
+      if (cachedProj) setAllProjects(cachedProj);
+      if (cachedCm) setCompMembers(cachedCm);
+      if (cachedWm) setWsMembers(cachedWm);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
       const [compRes, projRes, cmRes, wmRes] = await Promise.all([
-        ApiClient.request<CompetitionDetail>(`/competitions/${compId}?workspace_id=${activeWorkspace.id}`),
-        ApiClient.request<WorkspaceProject[]>(`/projects?workspace_id=${activeWorkspace.id}`),
-        ApiClient.request<ResourceMember[]>(`/competitions/${compId}/members?workspace_id=${activeWorkspace.id}`),
-        ApiClient.request<WorkspaceMember[]>(`/workspaces/${activeWorkspace.id}/members`),
+        ApiClient.request<CompetitionDetail>(compEp),
+        ApiClient.request<WorkspaceProject[]>(projEp),
+        ApiClient.request<ResourceMember[]>(cmEp),
+        ApiClient.request<WorkspaceMember[]>(wmEp),
       ]);
       if (compRes.success && compRes.data) {
         const c = compRes.data;

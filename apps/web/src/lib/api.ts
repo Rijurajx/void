@@ -32,6 +32,79 @@ function removeTabItem(key: string) {
 }
 
 export class ApiClient {
+  private static getCache = new Map<string, { data: unknown; ts: number }>();
+  private static inflightGets = new Map<string, Promise<ApiResponse<unknown>>>();
+
+  private static getCacheKey(endpoint: string): string {
+    const tok = this.getToken() || "anon";
+    return `${tok.slice(-12)}:${endpoint}`;
+  }
+
+  public static getCached<T>(endpoint: string, maxAgeMs = 5 * 60 * 1000): T | null {
+    if (typeof window === "undefined") return null;
+    const key = this.getCacheKey(endpoint);
+    const mem = this.getCache.get(key);
+    if (mem && Date.now() - mem.ts < maxAgeMs) {
+      return mem.data as T;
+    }
+    try {
+      const raw = sessionStorage.getItem(`void_cache:${key}`);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { data: T; ts: number };
+        if (Date.now() - parsed.ts < maxAgeMs) {
+          this.getCache.set(key, parsed);
+          return parsed.data;
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return null;
+  }
+
+  private static setCached(endpoint: string, data: unknown): void {
+    if (typeof window === "undefined") return;
+    const key = this.getCacheKey(endpoint);
+    const entry = { data, ts: Date.now() };
+    this.getCache.set(key, entry);
+    try {
+      sessionStorage.setItem(`void_cache:${key}`, JSON.stringify(entry));
+    } catch {
+      // Ignore quota errors
+    }
+  }
+
+  public static invalidateCache(prefix?: string): void {
+    if (typeof window === "undefined") return;
+    if (!prefix) {
+      this.getCache.clear();
+      try {
+        Object.keys(sessionStorage)
+          .filter((k) => k.startsWith("void_cache:"))
+          .forEach((k) => sessionStorage.removeItem(k));
+      } catch {
+        // Ignore
+      }
+      return;
+    }
+    for (const key of Array.from(this.getCache.keys())) {
+      if (key.includes(prefix)) this.getCache.delete(key);
+    }
+    try {
+      Object.keys(sessionStorage)
+        .filter((k) => k.startsWith("void_cache:") && k.includes(prefix))
+        .forEach((k) => sessionStorage.removeItem(k));
+    } catch {
+      // Ignore
+    }
+  }
+
+  public static prefetch(endpoint: string): void {
+    if (typeof window === "undefined") return;
+    if (this.getCached(endpoint, 60 * 1000)) return;
+    void this.request(endpoint).catch(() => {});
+  }
+
   private static getToken(): string | null {
     return getTabItem("void_access_token");
   }
@@ -57,6 +130,7 @@ export class ApiClient {
     removeTabItem("void_access_token");
     removeTabItem("void_refresh_token");
     removeTabItem("void_active_workspace");
+    this.invalidateCache();
   }
 
   public static getActiveWorkspaceId(): string | null {
@@ -109,57 +183,88 @@ export class ApiClient {
     options: RequestInit = {},
     retried = false
   ): Promise<ApiResponse<T>> {
-    const token = this.getToken();
-    const headers: Record<string, string> = {
-      "Content-Type": "application/json",
-      ...(options.headers as Record<string, string>),
+    const method = (options.method || "GET").toUpperCase();
+    const isGet = method === "GET" && !retried;
+    const dedupKey = isGet ? this.getCacheKey(endpoint) : null;
+
+    if (dedupKey && this.inflightGets.has(dedupKey)) {
+      return this.inflightGets.get(dedupKey)! as Promise<ApiResponse<T>>;
+    }
+
+    const run = async (): Promise<ApiResponse<T>> => {
+      const token = this.getToken();
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+        ...(options.headers as Record<string, string>),
+      };
+
+      if (token) {
+        headers["Authorization"] = `Bearer ${token}`;
+      }
+
+      const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+        ...options,
+        headers,
+      });
+
+      if (
+        response.status === 401 &&
+        !retried &&
+        endpoint !== "/auth/login" &&
+        endpoint !== "/auth/refresh" &&
+        endpoint !== "/ai/gate/unlock"
+      ) {
+        const refreshed = await this.tryRefresh();
+        if (refreshed) {
+          return this.request<T>(endpoint, options, true);
+        }
+      }
+
+      const raw = await response.json();
+
+      if (!response.ok) {
+        if (raw && raw.error) {
+          return raw as ApiResponse<T>;
+        }
+        const message =
+          typeof raw?.detail === "string"
+            ? raw.detail
+            : Array.isArray(raw?.detail)
+            ? raw.detail[0]?.msg || "Request failed"
+            : "Request failed";
+        return {
+          success: false,
+          data: null,
+          error: {
+            code: `HTTP_${response.status}`,
+            message,
+            details: raw?.detail,
+          },
+        };
+      }
+
+      const parsed = raw as ApiResponse<T>;
+      if (parsed.success) {
+        if (method === "GET") {
+          if (parsed.data !== null) {
+            this.setCached(endpoint, parsed.data);
+          }
+        } else {
+          this.inflightGets.clear();
+          this.invalidateCache();
+        }
+      }
+      return parsed;
     };
 
-    if (token) {
-      headers["Authorization"] = `Bearer ${token}`;
+    if (dedupKey) {
+      const promise = run().finally(() => {
+        this.inflightGets.delete(dedupKey);
+      });
+      this.inflightGets.set(dedupKey, promise as Promise<ApiResponse<unknown>>);
+      return promise;
     }
 
-    const response = await fetch(`${API_BASE_URL}${endpoint}`, {
-      ...options,
-      headers,
-    });
-
-    if (
-      response.status === 401 &&
-      !retried &&
-      endpoint !== "/auth/login" &&
-      endpoint !== "/auth/refresh" &&
-      endpoint !== "/ai/gate/unlock"
-    ) {
-      const refreshed = await this.tryRefresh();
-      if (refreshed) {
-        return this.request<T>(endpoint, options, true);
-      }
-    }
-
-    const raw = await response.json();
-
-    if (!response.ok) {
-      if (raw && raw.error) {
-        return raw as ApiResponse<T>;
-      }
-      const message =
-        typeof raw?.detail === "string"
-          ? raw.detail
-          : Array.isArray(raw?.detail)
-          ? raw.detail[0]?.msg || "Request failed"
-          : "Request failed";
-      return {
-        success: false,
-        data: null,
-        error: {
-          code: `HTTP_${response.status}`,
-          message,
-          details: raw?.detail,
-        },
-      };
-    }
-
-    return raw as ApiResponse<T>;
+    return run();
   }
 }

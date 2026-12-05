@@ -60,11 +60,16 @@ export default function ProjectsPage() {
 
   const fetchProjects = useCallback(async () => {
     if (!activeWorkspace) return;
-    setLoading(true);
+    const ep = `/projects?workspace_id=${activeWorkspace.id}`;
+    const cached = ApiClient.getCached<ProjectItem[]>(ep);
+    if (cached) {
+      setProjects(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
-      const res = await ApiClient.request<ProjectItem[]>(
-        `/projects?workspace_id=${activeWorkspace.id}`
-      );
+      const res = await ApiClient.request<ProjectItem[]>(ep);
       if (res.success && res.data) {
         setProjects(res.data);
       }

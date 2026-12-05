@@ -119,14 +119,31 @@ export default function TasksPage() {
 
   const fetchAll = useCallback(async () => {
     if (!activeWorkspace) return;
-    setLoading(true);
+    const qs = statusFilter === "all" ? "" : `&status=${statusFilter}`;
+    const taskEp = `/tasks?workspace_id=${activeWorkspace.id}${qs}`;
+    const projEp = `/projects?workspace_id=${activeWorkspace.id}`;
+    const compEp = `/competitions?workspace_id=${activeWorkspace.id}`;
+    const memEp = `/workspaces/${activeWorkspace.id}/members`;
+
+    const cachedTasks = ApiClient.getCached<TaskItem[]>(taskEp);
+    const cachedProj = ApiClient.getCached<ProjectOption[]>(projEp);
+    const cachedComp = ApiClient.getCached<CompetitionOption[]>(compEp);
+    const cachedMem = ApiClient.getCached<WorkspaceMember[]>(memEp);
+    if (cachedTasks) {
+      setTasks(cachedTasks);
+      if (cachedProj) setProjects(cachedProj);
+      if (cachedComp) setCompetitions(cachedComp);
+      if (cachedMem) setWsMembers(cachedMem);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
-      const qs = statusFilter === "all" ? "" : `&status=${statusFilter}`;
       const [taskRes, projRes, compRes, memRes] = await Promise.all([
-        ApiClient.request<TaskItem[]>(`/tasks?workspace_id=${activeWorkspace.id}${qs}`),
-        ApiClient.request<ProjectOption[]>(`/projects?workspace_id=${activeWorkspace.id}`),
-        ApiClient.request<CompetitionOption[]>(`/competitions?workspace_id=${activeWorkspace.id}`),
-        ApiClient.request<WorkspaceMember[]>(`/workspaces/${activeWorkspace.id}/members`),
+        ApiClient.request<TaskItem[]>(taskEp),
+        ApiClient.request<ProjectOption[]>(projEp),
+        ApiClient.request<CompetitionOption[]>(compEp),
+        ApiClient.request<WorkspaceMember[]>(memEp),
       ]);
       if (taskRes.success && taskRes.data) setTasks(taskRes.data);
       if (projRes.success && projRes.data) setProjects(projRes.data);

@@ -95,11 +95,16 @@ export default function CompetitionsPage() {
 
   const fetchCompetitions = useCallback(async () => {
     if (!activeWorkspace) return;
-    setLoading(true);
+    const ep = `/competitions?workspace_id=${activeWorkspace.id}`;
+    const cached = ApiClient.getCached<CompetitionItem[]>(ep);
+    if (cached) {
+      setCompetitions(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
-      const res = await ApiClient.request<CompetitionItem[]>(
-        `/competitions?workspace_id=${activeWorkspace.id}`
-      );
+      const res = await ApiClient.request<CompetitionItem[]>(ep);
       if (res.success && res.data) {
         setCompetitions(res.data);
       }

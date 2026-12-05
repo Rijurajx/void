@@ -56,7 +56,28 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
   const [activeWorkspaceId, setActiveIdState] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
+  const warmWorkspaceRoutes = useCallback((wsId: string) => {
+    ApiClient.prefetch(`/projects?workspace_id=${wsId}`);
+    ApiClient.prefetch(`/competitions?workspace_id=${wsId}`);
+    ApiClient.prefetch(`/researches?workspace_id=${wsId}`);
+    ApiClient.prefetch(`/tasks?workspace_id=${wsId}`);
+    ApiClient.prefetch(`/workspaces/${wsId}/members`);
+  }, []);
+
   const loadContext = useCallback(async () => {
+    // Hydrate synchronously from cache if available for instant page mount
+    const cachedMe = ApiClient.getCached<UserProfile>("/auth/me");
+    const cachedWs = ApiClient.getCached<WorkspaceItem[]>("/workspaces");
+    if (cachedMe && cachedWs && cachedWs.length > 0) {
+      setUser(cachedMe);
+      setWorkspaces(cachedWs);
+      const savedId = ApiClient.getActiveWorkspaceId();
+      const matched = cachedWs.find((w) => w.id === savedId) || cachedWs[0];
+      setActiveIdState(matched.id);
+      setLoading(false);
+      warmWorkspaceRoutes(matched.id);
+    }
+
     try {
       const [meRes, wsRes] = await Promise.all([
         ApiClient.request<UserProfile>("/auth/me"),
@@ -82,12 +103,13 @@ export function WorkspaceProvider({ children }: { children: React.ReactNode }) {
       const matched = list.find((w) => w.id === savedId) || list[0];
       setActiveIdState(matched.id);
       ApiClient.setActiveWorkspaceId(matched.id);
+      warmWorkspaceRoutes(matched.id);
     } catch {
       router.replace("/login");
     } finally {
       setLoading(false);
     }
-  }, [router]);
+  }, [router, warmWorkspaceRoutes]);
 
   useEffect(() => {
     loadContext();

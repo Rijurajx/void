@@ -61,10 +61,19 @@ export default function MembersPage() {
 
   const fetchMembers = useCallback(async () => {
     if (!activeWorkspace) return;
-    setLoading(true);
+    const memEp = `/workspaces/${activeWorkspace.id}/members`;
+    const cachedMem = ApiClient.getCached<MemberItem[]>(memEp);
+    const cachedMe = ApiClient.getCached<{ id: string }>("/auth/me");
+    if (cachedMem) {
+      setMembers(cachedMem);
+      if (cachedMe) setCurrentUserId(cachedMe.id);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
       const [res, meRes] = await Promise.all([
-        ApiClient.request<MemberItem[]>(`/workspaces/${activeWorkspace.id}/members`),
+        ApiClient.request<MemberItem[]>(memEp),
         ApiClient.request<{ id: string }>("/auth/me"),
       ]);
       if (res.success && res.data) {

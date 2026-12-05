@@ -90,14 +90,43 @@ export default function ResearchDetailPage() {
 
   const loadAll = useCallback(async () => {
     if (!activeWorkspace || !researchId) return;
-    setLoading(true);
+    const resEp = `/researches/${researchId}?workspace_id=${activeWorkspace.id}`;
+    const projEp = `/projects?workspace_id=${activeWorkspace.id}`;
+    const compEp = `/competitions?workspace_id=${activeWorkspace.id}`;
+    const rmEp = `/researches/${researchId}/members?workspace_id=${activeWorkspace.id}`;
+    const wmEp = `/workspaces/${activeWorkspace.id}/members`;
+
+    const cachedRes = ApiClient.getCached<ResearchDetail>(resEp);
+    if (cachedRes) {
+      setResearch(cachedRes);
+      setTitle(cachedRes.title);
+      setSummary(cachedRes.summary || "");
+      setProjectId(cachedRes.project_id || "");
+      setCompetitionId(cachedRes.competition_id || "");
+      setPages(
+        cachedRes.pages && cachedRes.pages.length > 0
+          ? cachedRes.pages
+          : [{ id: "page-1", title: "Page 1", html: "<p></p>" }]
+      );
+      const cachedProj = ApiClient.getCached<SimpleOption[]>(projEp);
+      const cachedComp = ApiClient.getCached<SimpleOption[]>(compEp);
+      const cachedRm = ApiClient.getCached<ResourceMember[]>(rmEp);
+      const cachedWm = ApiClient.getCached<WorkspaceMember[]>(wmEp);
+      if (cachedProj) setProjects(cachedProj);
+      if (cachedComp) setCompetitions(cachedComp);
+      if (cachedRm) setMembers(cachedRm);
+      if (cachedWm) setWsMembers(cachedWm);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
       const [resRes, projRes, compRes, rmRes, wmRes] = await Promise.all([
-        ApiClient.request<ResearchDetail>(`/researches/${researchId}?workspace_id=${activeWorkspace.id}`),
-        ApiClient.request<SimpleOption[]>(`/projects?workspace_id=${activeWorkspace.id}`),
-        ApiClient.request<SimpleOption[]>(`/competitions?workspace_id=${activeWorkspace.id}`),
-        ApiClient.request<ResourceMember[]>(`/researches/${researchId}/members?workspace_id=${activeWorkspace.id}`),
-        ApiClient.request<WorkspaceMember[]>(`/workspaces/${activeWorkspace.id}/members`),
+        ApiClient.request<ResearchDetail>(resEp),
+        ApiClient.request<SimpleOption[]>(projEp),
+        ApiClient.request<SimpleOption[]>(compEp),
+        ApiClient.request<ResourceMember[]>(rmEp),
+        ApiClient.request<WorkspaceMember[]>(wmEp),
       ]);
       if (resRes.success && resRes.data) {
         const r = resRes.data;

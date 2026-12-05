@@ -52,12 +52,25 @@ export default function ResearchesPage() {
 
   const loadData = useCallback(async () => {
     if (!activeWorkspace) return;
-    setLoading(true);
+    const resEp = `/researches?workspace_id=${activeWorkspace.id}`;
+    const projEp = `/projects?workspace_id=${activeWorkspace.id}`;
+    const compEp = `/competitions?workspace_id=${activeWorkspace.id}`;
+    const cachedRes = ApiClient.getCached<ResearchItem[]>(resEp);
+    const cachedProj = ApiClient.getCached<SimpleOption[]>(projEp);
+    const cachedComp = ApiClient.getCached<SimpleOption[]>(compEp);
+    if (cachedRes) {
+      setResearches(cachedRes);
+      if (cachedProj) setProjects(cachedProj);
+      if (cachedComp) setCompetitions(cachedComp);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
       const [resRes, projRes, compRes] = await Promise.all([
-        ApiClient.request<ResearchItem[]>(`/researches?workspace_id=${activeWorkspace.id}`),
-        ApiClient.request<SimpleOption[]>(`/projects?workspace_id=${activeWorkspace.id}`),
-        ApiClient.request<SimpleOption[]>(`/competitions?workspace_id=${activeWorkspace.id}`),
+        ApiClient.request<ResearchItem[]>(resEp),
+        ApiClient.request<SimpleOption[]>(projEp),
+        ApiClient.request<SimpleOption[]>(compEp),
       ]);
       if (resRes.success && resRes.data) setResearches(resRes.data);
       if (projRes.success && projRes.data) setProjects(projRes.data);
