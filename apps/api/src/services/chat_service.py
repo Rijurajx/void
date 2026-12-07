@@ -4,10 +4,10 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Set, Tuple
 from fastapi import HTTPException, status
-from sqlalchemy import select, update
+from sqlalchemy import select, text as sa_text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.core.database import engine
+from src.core.database import async_session_maker, engine
 from src.models.chat import (
     ChatAttachment,
     ChatMessage,
@@ -48,6 +48,8 @@ async def ensure_chat_tables() -> None:
                 ChatPresence.__table__.create(sync_conn, checkfirst=True),
             )
         )
+        await conn.execute(sa_text("ALTER TABLE chat_participants ADD COLUMN IF NOT EXISTS last_delivered_at TIMESTAMPTZ"))
+        await conn.execute(sa_text("ALTER TABLE chat_presence ADD COLUMN IF NOT EXISTS show_read_receipts BOOLEAN NOT NULL DEFAULT TRUE"))
     _chat_tables_ensured = True
 
 
@@ -119,11 +121,13 @@ class ChatService:
             return {
                 "show_online_status": True,
                 "show_last_seen": True,
+                "show_read_receipts": True,
                 "last_seen_at": None,
             }
         return {
             "show_online_status": pres.show_online_status,
             "show_last_seen": pres.show_last_seen,
+            "show_read_receipts": pres.show_read_receipts,
             "last_seen_at": pres.last_seen_at.isoformat(),
         }
 
@@ -132,6 +136,7 @@ class ChatService:
         user: User,
         show_online_status: Optional[bool] = None,
         show_last_seen: Optional[bool] = None,
+        show_read_receipts: Optional[bool] = None,
     ) -> Dict[str, Any]:
         await ensure_chat_tables()
         now = datetime.now(timezone.utc)
@@ -142,6 +147,7 @@ class ChatService:
                 last_seen_at=now,
                 show_online_status=True if show_online_status is None else show_online_status,
                 show_last_seen=True if show_last_seen is None else show_last_seen,
+                show_read_receipts=True if show_read_receipts is None else show_read_receipts,
             )
             self.db.add(pres)
         else:
@@ -149,10 +155,13 @@ class ChatService:
                 pres.show_online_status = show_online_status
             if show_last_seen is not None:
                 pres.show_last_seen = show_last_seen
+            if show_read_receipts is not None:
+                pres.show_read_receipts = show_read_receipts
         await self.db.flush()
         return {
             "show_online_status": pres.show_online_status,
             "show_last_seen": pres.show_last_seen,
+            "show_read_receipts": pres.show_read_receipts,
             "last_seen_at": pres.last_seen_at.isoformat(),
         }
 
@@ -327,6 +336,13 @@ class ChatService:
 
         thread_ids = [th.id for th, _ in rows]
 
+        # Mark all threads as delivered for this user in 1 query
+        await self.db.execute(
+            update(ChatParticipant)
+            .where(ChatParticipant.thread_id.in_(thread_ids), ChatParticipant.user_id == user.id)
+            .values(last_delivered_at=now)
+        )
+
         # All participants for these threads
         all_parts_res = await self.db.execute(
             select(ChatParticipant, User)
@@ -355,6 +371,20 @@ class ChatService:
         )
         muted_user_ids = set(mute_res.scalars().all())
 
+        # Batch load recent messages across all threads (zero N+1 queries)
+        batch_msgs_res = await self.db.execute(
+            select(ChatMessage)
+            .where(ChatMessage.thread_id.in_(thread_ids), ChatMessage.is_deleted.is_(False))
+            .order_by(ChatMessage.created_at.desc())
+            .limit(400)
+        )
+        last_msg_by_thread: Dict[uuid.UUID, ChatMessage] = {}
+        msgs_by_thread: Dict[uuid.UUID, List[ChatMessage]] = {}
+        for m in batch_msgs_res.scalars().all():
+            if m.thread_id not in last_msg_by_thread:
+                last_msg_by_thread[m.thread_id] = m
+            msgs_by_thread.setdefault(m.thread_id, []).append(m)
+
         out: List[Dict[str, Any]] = []
         for th, my_part in rows:
             participants = parts_by_thread.get(th.id, [])
@@ -374,23 +404,19 @@ class ChatService:
                         }
                         break
 
-            # Last message + unread count
-            last_msg_res = await self.db.execute(
-                select(ChatMessage)
-                .where(ChatMessage.thread_id == th.id, ChatMessage.is_deleted.is_(False))
-                .order_by(ChatMessage.created_at.desc())
-                .limit(1)
+            last_msg = last_msg_by_thread.get(th.id)
+            my_last_read = (
+                my_part.last_read_at
+                if (my_part.last_read_at and my_part.last_read_at.tzinfo)
+                else (my_part.last_read_at.replace(tzinfo=timezone.utc) if my_part.last_read_at else None)
             )
-            last_msg = last_msg_res.scalar_one_or_none()
-
-            unread_stmt = select(ChatMessage).where(
-                ChatMessage.thread_id == th.id,
-                ChatMessage.is_deleted.is_(False),
-                ChatMessage.sender_id != user.id,
-            )
-            if my_part.last_read_at:
-                unread_stmt = unread_stmt.where(ChatMessage.created_at > my_part.last_read_at)
-            unread_count = len((await self.db.execute(unread_stmt)).scalars().all())
+            unread_count = 0
+            for m in msgs_by_thread.get(th.id, []):
+                if m.sender_id == user.id:
+                    continue
+                mc = m.created_at if m.created_at.tzinfo else m.created_at.replace(tzinfo=timezone.utc)
+                if my_last_read is None or mc > my_last_read:
+                    unread_count += 1
 
             display_title = (
                 th.title
@@ -452,9 +478,29 @@ class ChatService:
 
     async def list_messages(self, user: User, thread_id: uuid.UUID) -> List[Dict[str, Any]]:
         await ensure_chat_tables()
+        now = datetime.now(timezone.utc)
         _th, my_part = await self._require_thread_participant(user, thread_id)
-        my_part.last_read_at = datetime.now(timezone.utc)
+        my_part.last_read_at = now
+        my_part.last_delivered_at = now
         await self.db.flush()
+
+        # Load other participants and presence for sent/delivered/read ticks
+        parts_res = await self.db.execute(
+            select(ChatParticipant).where(ChatParticipant.thread_id == thread_id)
+        )
+        all_parts = list(parts_res.scalars().all())
+        other_parts = [p for p in all_parts if p.user_id != user.id]
+        part_uids = [p.user_id for p in all_parts]
+        pres_map: Dict[uuid.UUID, ChatPresence] = {}
+        if part_uids:
+            pres_res = await self.db.execute(
+                select(ChatPresence).where(ChatPresence.user_id.in_(part_uids))
+            )
+            for pr in pres_res.scalars().all():
+                pres_map[pr.user_id] = pr
+
+        my_pres = pres_map.get(user.id)
+        my_show_receipts = my_pres.show_read_receipts if my_pres else True
 
         res = await self.db.execute(
             select(ChatMessage, User)
@@ -464,6 +510,30 @@ class ChatService:
             .limit(200)
         )
         rows = res.all()
+
+        def _compute_status(msg_created: datetime) -> str:
+            mc = msg_created if msg_created.tzinfo else msg_created.replace(tzinfo=timezone.utc)
+            is_read = False
+            is_delivered = False
+            for op in other_parts:
+                op_pres = pres_map.get(op.user_id)
+                op_show_receipts = op_pres.show_read_receipts if op_pres else True
+                if my_show_receipts and op_show_receipts and op.last_read_at:
+                    lr = op.last_read_at if op.last_read_at.tzinfo else op.last_read_at.replace(tzinfo=timezone.utc)
+                    if lr >= mc:
+                        is_read = True
+                        break
+                deliv_ts = op.last_delivered_at or (op_pres.last_seen_at if op_pres else None)
+                if deliv_ts:
+                    dt = deliv_ts if deliv_ts.tzinfo else deliv_ts.replace(tzinfo=timezone.utc)
+                    if dt >= mc:
+                        is_delivered = True
+            if is_read:
+                return "read"
+            if is_delivered:
+                return "delivered"
+            return "sent"
+
         return [
             {
                 "id": str(m.id),
@@ -475,6 +545,7 @@ class ChatService:
                 "attachments": m.attachments or [],
                 "context_refs": m.context_refs or [],
                 "mentions": m.mentions or [],
+                "delivery_status": _compute_status(m.created_at) if m.sender_id == user.id else None,
                 "created_at": (
                     m.created_at if m.created_at.tzinfo else m.created_at.replace(tzinfo=timezone.utc)
                 ).isoformat(),
@@ -512,9 +583,11 @@ class ChatService:
         self.db.add(msg)
         th.last_message_at = now
         my_part.last_read_at = now
+        my_part.last_delivered_at = now
         await self.db.flush()
 
-        # Dispatch notifications to non-muted recipients
+        # Dispatch notifications to non-muted recipients (collect push payloads for async background task)
+        push_jobs: List[Dict[str, Any]] = []
         parts_res = await self.db.execute(
             select(ChatParticipant).where(
                 ChatParticipant.thread_id == th.id,
@@ -540,28 +613,6 @@ class ChatService:
                 if rec.is_muted or rec.user_id in users_who_muted_sender:
                     continue
                 is_mentioned = str(rec.user_id) in mention_set
-                title = (
-                    f"{sender_name} tagged you in {th.title or 'Direct Message'}"
-                    if is_mentioned
-                    else f"{sender_name} · {th.title or 'Direct Message'}"
-                )
-                self.db.add(
-                    Notification(
-                        workspace_id=th.workspace_id,
-                        user_id=rec.user_id,
-                        title=title[:195],
-                        body=preview,
-                        resource_type="chat",
-                        resource_id=th.id,
-                    )
-                )
-            await self.db.flush()
-
-            push_svc = PushService(self.db)
-            for rec in recipients:
-                if rec.is_muted or rec.user_id in users_who_muted_sender:
-                    continue
-                is_mentioned = str(rec.user_id) in mention_set
                 if th.thread_type == "group":
                     push_title = (
                         f"{sender_name} tagged you in {th.title or 'Group Chat'}"
@@ -570,13 +621,27 @@ class ChatService:
                     )
                 else:
                     push_title = f"{sender_name}" if not is_mentioned else f"{sender_name} mentioned you"
-                await push_svc.send_push_to_user(
-                    user_id=rec.user_id,
-                    title=push_title[:120],
-                    body=preview,
-                    url=f"/dashboard/chat?thread={th.id}",
-                    tag=f"chat-{th.id}-{msg.id}",
+
+                self.db.add(
+                    Notification(
+                        workspace_id=th.workspace_id,
+                        user_id=rec.user_id,
+                        title=push_title[:195],
+                        body=preview,
+                        resource_type="chat",
+                        resource_id=th.id,
+                    )
                 )
+                push_jobs.append(
+                    {
+                        "user_id": rec.user_id,
+                        "title": push_title[:120],
+                        "body": preview,
+                        "url": f"/dashboard/chat?thread={th.id}",
+                        "tag": f"chat-{th.id}-{msg.id}",
+                    }
+                )
+            await self.db.flush()
 
         return {
             "id": str(msg.id),
@@ -588,8 +653,30 @@ class ChatService:
             "attachments": msg.attachments or [],
             "context_refs": msg.context_refs or [],
             "mentions": msg.mentions or [],
+            "delivery_status": "sent",
             "created_at": now.isoformat(),
+            "_push_jobs": push_jobs,
         }
+
+
+async def dispatch_chat_pushes_background(push_jobs: List[Dict[str, Any]]) -> None:
+    """Send Web Push notifications concurrently in background so send_message returns immediately."""
+    if not push_jobs:
+        return
+    import asyncio
+
+    async def _send_one(job: Dict[str, Any]) -> None:
+        async with async_session_maker() as session:
+            await PushService(session).send_push_to_user(
+                user_id=job["user_id"],
+                title=job["title"],
+                body=job["body"],
+                url=job["url"],
+                tag=job["tag"],
+            )
+            await session.commit()
+
+    await asyncio.gather(*(_send_one(j) for j in push_jobs), return_exceptions=True)
 
     async def mute_thread(self, user: User, thread_id: uuid.UUID, is_muted: bool) -> Dict[str, Any]:
         await ensure_chat_tables()

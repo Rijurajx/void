@@ -51,6 +51,7 @@ class MuteUserRequest(BaseModel):
 class PresenceSettingsUpdate(BaseModel):
     show_online_status: Optional[bool] = None
     show_last_seen: Optional[bool] = None
+    show_read_receipts: Optional[bool] = None
 
 
 class ChatAttachmentUploadRequest(BaseModel):

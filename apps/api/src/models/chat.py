@@ -52,6 +52,7 @@ class ChatParticipant(Base):
     )
     role: Mapped[str] = mapped_column(String(24), default="member", nullable=False)  # admin | member
     is_muted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    last_delivered_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     last_read_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     joined_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -165,6 +166,7 @@ class ChatPresence(Base):
     )
     show_online_status: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     show_last_seen: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    show_read_receipts: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),

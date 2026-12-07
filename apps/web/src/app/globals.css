@@ -58,3 +58,19 @@
   animation: void-waveform 1.05s cubic-bezier(0.4, 0, 0.2, 1) infinite;
   transform-origin: center;
 }
+
+/* Smooth subtle animation for new chat bubbles & attachments */
+@keyframes chatPopIn {
+  0% {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-chat-pop {
+  animation: chatPopIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}

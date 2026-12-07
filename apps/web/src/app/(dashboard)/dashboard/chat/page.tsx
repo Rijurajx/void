@@ -9,6 +9,8 @@ import {
   Bell,
   BellOff,
   BookOpen,
+  Check,
+  CheckCheck,
   Eraser,
   ExternalLink,
   Eye,
@@ -89,6 +91,7 @@ interface ChatMessageItem {
   attachments: ChatAttachment[];
   context_refs: ChatContextRef[];
   mentions: string[];
+  delivery_status?: "sending" | "sent" | "delivered" | "read" | null;
   created_at: string;
 }
 
@@ -166,6 +169,7 @@ function ChatContent() {
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [showOnlineStatus, setShowOnlineStatus] = useState(true);
   const [showLastSeen, setShowLastSeen] = useState(true);
+  const [showReadReceipts, setShowReadReceipts] = useState(true);
   const [threadMenu, setThreadMenu] = useState<{ thread: ThreadItem; x: number; y: number } | null>(null);
   const [confirmAction, setConfirmAction] = useState<{ type: "clear" | "delete"; thread: ThreadItem } | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
@@ -224,10 +228,14 @@ function ChatContent() {
     const res = await ApiClient.request<{
       show_online_status: boolean;
       show_last_seen: boolean;
+      show_read_receipts?: boolean;
     }>("/chat/presence/settings");
     if (res.success && res.data) {
       setShowOnlineStatus(res.data.show_online_status);
       setShowLastSeen(res.data.show_last_seen);
+      if (typeof res.data.show_read_receipts === "boolean") {
+        setShowReadReceipts(res.data.show_read_receipts);
+      }
     }
   }, []);
 
@@ -255,8 +263,16 @@ function ChatContent() {
       return;
     }
     loadMessages(activeThreadId);
-    const msgTimer = setInterval(() => loadMessages(activeThreadId, true), 4000);
-    const sideTimer = setInterval(() => loadSidebarData(), 10000);
+    const msgTimer = setInterval(() => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") {
+        loadMessages(activeThreadId, true);
+      }
+    }, 2500);
+    const sideTimer = setInterval(() => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") {
+        loadSidebarData();
+      }
+    }, 8000);
     return () => {
       clearInterval(msgTimer);
       clearInterval(sideTimer);
@@ -366,14 +382,24 @@ function ChatContent() {
     }
   };
 
-  const updatePrivacy = async (nextOnline: boolean, nextLastSeen: boolean) => {
+  const updatePrivacy = async (
+    nextOnline: boolean,
+    nextLastSeen: boolean,
+    nextReadReceipts: boolean = showReadReceipts
+  ) => {
     setShowOnlineStatus(nextOnline);
     setShowLastSeen(nextLastSeen);
+    setShowReadReceipts(nextReadReceipts);
     await ApiClient.request("/chat/presence/settings", {
       method: "PATCH",
-      body: JSON.stringify({ show_online_status: nextOnline, show_last_seen: nextLastSeen }),
+      body: JSON.stringify({
+        show_online_status: nextOnline,
+        show_last_seen: nextLastSeen,
+        show_read_receipts: nextReadReceipts,
+      }),
     });
     loadSidebarData();
+    if (activeThreadId) loadMessages(activeThreadId, true);
   };
 
   const openContextPicker = async () => {
@@ -498,38 +524,65 @@ function ChatContent() {
   const handleSend = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!activeThreadId) return;
-    if (!text.trim() && stagedAttachments.length === 0 && stagedContexts.length === 0) return;
+    const trimmed = text.trim();
+    if (!trimmed && stagedAttachments.length === 0 && stagedContexts.length === 0) return;
 
     const msgType: ChatMessageItem["message_type"] =
-      stagedAttachments.some((a) => a.kind === "audio") && !text.trim()
+      stagedAttachments.some((a) => a.kind === "audio") && !trimmed
         ? "audio"
-        : stagedContexts.length > 0 && !text.trim()
+        : stagedContexts.length > 0 && !trimmed
         ? "context"
-        : stagedAttachments.length > 0 && !text.trim()
+        : stagedAttachments.length > 0 && !trimmed
         ? "attachment"
         : "text";
 
-    setSending(true);
+    const snapshotAttachments = [...stagedAttachments];
+    const snapshotContexts = [...stagedContexts];
+    const snapshotMentions = [...stagedMentions];
+    const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+    // Optimistic UI: show bubble immediately with fluid pop-in animation
+    const optimisticMsg: ChatMessageItem = {
+      id: tempId,
+      thread_id: activeThreadId,
+      sender_id: user?.id || "me",
+      sender_name: user?.display_name || "You",
+      content: trimmed,
+      message_type: msgType,
+      attachments: snapshotAttachments,
+      context_refs: snapshotContexts,
+      mentions: snapshotMentions,
+      delivery_status: "sending",
+      created_at: new Date().toISOString(),
+    };
+    setMessages((prev) => [...prev, optimisticMsg]);
+    setText("");
+    setStagedAttachments([]);
+    setStagedContexts([]);
+    setStagedMentions([]);
+
     const res = await ApiClient.request<ChatMessageItem>(`/chat/threads/${activeThreadId}/messages`, {
       method: "POST",
       body: JSON.stringify({
-        content: text.trim(),
+        content: trimmed,
         message_type: msgType,
-        attachments: stagedAttachments,
-        context_refs: stagedContexts,
-        mentions: stagedMentions,
+        attachments: snapshotAttachments,
+        context_refs: snapshotContexts,
+        mentions: snapshotMentions,
       }),
     });
-    setSending(false);
     if (res.success && res.data) {
-      setText("");
-      setStagedAttachments([]);
-      setStagedContexts([]);
-      setStagedMentions([]);
-      setMessages((prev) => [...prev, res.data!]);
+      setMessages((prev) => prev.map((m) => (m.id === tempId ? res.data! : m)));
       loadSidebarData();
-    } else if (res.error) {
-      setErrorMsg(res.error.message || "Failed to send message.");
+    } else {
+      setMessages((prev) => prev.filter((m) => m.id !== tempId));
+      setText(trimmed);
+      setStagedAttachments(snapshotAttachments);
+      setStagedContexts(snapshotContexts);
+      setStagedMentions(snapshotMentions);
+      if (res.error) {
+        setErrorMsg(res.error.message || "Failed to send message.");
+      }
     }
   };
 
@@ -632,7 +685,16 @@ function ChatContent() {
                   <input
                     type="checkbox"
                     checked={showLastSeen}
-                    onChange={(e) => updatePrivacy(showOnlineStatus, e.target.checked)}
+                    onChange={(e) => updatePrivacy(showOnlineStatus, e.target.checked, showReadReceipts)}
+                    className="accent-white"
+                  />
+                </label>
+                <label className="flex items-center justify-between gap-2 cursor-pointer">
+                  <span className="text-text-primary">Read Receipts</span>
+                  <input
+                    type="checkbox"
+                    checked={showReadReceipts}
+                    onChange={(e) => updatePrivacy(showOnlineStatus, showLastSeen, e.target.checked)}
                     className="accent-white"
                   />
                 </label>
@@ -911,14 +973,27 @@ function ChatContent() {
                   return (
                     <div
                       key={m.id}
-                      className={`flex flex-col ${mine ? "items-end" : "items-start"}`}
+                      className={`flex flex-col animate-chat-pop ${mine ? "items-end" : "items-start"}`}
                     >
-                      <div className="text-[10px] font-mono text-text-muted mb-1 px-1">
-                        {mine ? "You" : m.sender_name} ·{" "}
-                        {new Date(m.created_at).toLocaleTimeString([], {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
+                      <div className="text-[10px] font-mono text-text-muted mb-1 px-1 flex items-center gap-1">
+                        <span>
+                          {mine ? "You" : m.sender_name} ·{" "}
+                          {new Date(m.created_at).toLocaleTimeString([], {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </span>
+                        {mine && (
+                          <span className="inline-flex items-center" title={m.delivery_status || "sent"}>
+                            {m.delivery_status === "read" ? (
+                              <CheckCheck className="w-3.5 h-3.5 text-[#38bdf8]" />
+                            ) : m.delivery_status === "delivered" ? (
+                              <CheckCheck className="w-3.5 h-3.5 text-text-muted" />
+                            ) : (
+                              <Check className="w-3.5 h-3.5 text-text-muted/70" />
+                            )}
+                          </span>
+                        )}
                       </div>
 
                       <div

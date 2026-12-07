@@ -1,7 +1,7 @@
 import uuid
 from typing import Annotated, Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_authorization_service, get_current_user
@@ -19,7 +19,7 @@ from src.schemas.chat import (
 )
 from src.schemas.common import ResponseEnvelope
 from src.services.authorization_service import AuthorizationService
-from src.services.chat_service import ChatService
+from src.services.chat_service import ChatService, dispatch_chat_pushes_background
 
 router = APIRouter(prefix="/chat", tags=["Chat"])
 
@@ -77,6 +77,7 @@ async def update_presence_settings(
         current_user,
         show_online_status=payload.show_online_status,
         show_last_seen=payload.show_last_seen,
+        show_read_receipts=payload.show_read_receipts,
     )
     return ResponseEnvelope(data=data)
 
@@ -160,11 +161,15 @@ async def list_messages(
 async def send_message(
     thread_id: uuid.UUID,
     payload: SendMessageRequest,
+    background_tasks: BackgroundTasks,
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     svc = ChatService(db)
     data = await svc.send_message(current_user, thread_id, payload)
+    push_jobs = data.pop("_push_jobs", [])
+    if push_jobs:
+        background_tasks.add_task(dispatch_chat_pushes_background, push_jobs)
     return ResponseEnvelope(data=data)
 
 
