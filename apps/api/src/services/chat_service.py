@@ -562,17 +562,20 @@ class ChatService:
                 if rec.is_muted or rec.user_id in users_who_muted_sender:
                     continue
                 is_mentioned = str(rec.user_id) in mention_set
-                title = (
-                    f"{sender_name} tagged you in {th.title or 'Direct Message'}"
-                    if is_mentioned
-                    else f"{sender_name} · {th.title or 'Direct Message'}"
-                )
+                if th.thread_type == "group":
+                    push_title = (
+                        f"{sender_name} tagged you in {th.title or 'Group Chat'}"
+                        if is_mentioned
+                        else f"{sender_name} in {th.title or 'Group Chat'}"
+                    )
+                else:
+                    push_title = f"{sender_name}" if not is_mentioned else f"{sender_name} mentioned you"
                 await push_svc.send_push_to_user(
                     user_id=rec.user_id,
-                    title=title[:120],
+                    title=push_title[:120],
                     body=preview,
                     url=f"/dashboard/chat?thread={th.id}",
-                    tag=f"chat-{th.id}",
+                    tag=f"chat-{th.id}-{msg.id}",
                 )
 
         return {
