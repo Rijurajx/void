@@ -287,15 +287,27 @@ function ChatContent() {
       if (typeof document === "undefined" || document.visibilityState === "visible") {
         loadMessages(activeThreadId, true);
       }
-    }, 2500);
+    }, 2000);
     const sideTimer = setInterval(() => {
       if (typeof document === "undefined" || document.visibilityState === "visible") {
         loadSidebarData();
       }
     }, 8000);
+    const onSwMessage = (ev: MessageEvent) => {
+      if (ev.data?.type === "VOID_PUSH_RECEIVED") {
+        loadMessages(activeThreadId, true);
+        loadSidebarData();
+      }
+    };
+    if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+      navigator.serviceWorker.addEventListener("message", onSwMessage);
+    }
     return () => {
       clearInterval(msgTimer);
       clearInterval(sideTimer);
+      if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+        navigator.serviceWorker.removeEventListener("message", onSwMessage);
+      }
     };
   }, [activeThreadId, loadMessages, loadSidebarData]);
 
@@ -1099,7 +1111,7 @@ function ChatContent() {
                               if (att.kind === "audio") {
                                 return (
                                   <div key={idx} className="pt-1">
-                                    <audio controls src={resolvedUrl} className="h-8 max-w-full" />
+                                    <audio controls preload="auto" src={resolvedUrl} className="h-8 max-w-full" />
                                   </div>
                                 );
                               }

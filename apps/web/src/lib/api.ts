@@ -205,6 +205,7 @@ export class ApiClient {
       let response: Response;
       try {
         response = await fetch(`${API_BASE_URL}${endpoint}`, {
+          cache: method === "GET" ? "no-store" : options.cache,
           ...options,
           headers,
         });

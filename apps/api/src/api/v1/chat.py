@@ -247,5 +247,8 @@ async def download_chat_attachment(
     return Response(
         content=raw_bytes,
         media_type=mime_type,
-        headers={"Content-Disposition": f'inline; filename="{filename}"'},
+        headers={
+            "Content-Disposition": f'inline; filename="{filename}"',
+            "Cache-Control": "private, max-age=3600",
+        },
     )

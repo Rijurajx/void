@@ -22,14 +22,21 @@ self.addEventListener("push", (event) => {
     }
   }
   event.waitUntil(
-    self.registration.showNotification(payload.title, {
-      body: payload.body,
-      icon: "/icon.svg",
-      badge: "/icon.svg",
-      tag: payload.tag,
-      renotify: true,
-      data: { url: payload.url },
-    })
+    Promise.all([
+      self.registration.showNotification(payload.title, {
+        body: payload.body,
+        icon: "/icon.svg",
+        badge: "/icon.svg",
+        tag: payload.tag,
+        renotify: true,
+        data: { url: payload.url },
+      }),
+      self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
+        clients.forEach((client) => {
+          client.postMessage({ type: "VOID_PUSH_RECEIVED", payload });
+        });
+      }),
+    ])
   );
 });
 

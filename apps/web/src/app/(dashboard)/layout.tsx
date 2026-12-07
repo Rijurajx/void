@@ -57,6 +57,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   const [browserPerm, setBrowserPerm] = useState<NotificationPermission | "unsupported">("default");
   const seenNotifIdsRef = useRef<Set<string>>(new Set());
   const initialNotifLoadDoneRef = useRef(false);
+  const hasPushSubRef = useRef(false);
 
   const subscribeWebPush = useCallback(async () => {
     if (
@@ -85,6 +86,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
       }
       const jsonSub = sub.toJSON();
       if (jsonSub.endpoint && jsonSub.keys?.p256dh && jsonSub.keys?.auth) {
+        hasPushSubRef.current = true;
         await ApiClient.request("/push/subscribe", {
           method: "POST",
           body: JSON.stringify({
@@ -108,6 +110,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
       if (sub) {
         const endpoint = sub.endpoint;
         await sub.unsubscribe();
+        hasPushSubRef.current = false;
         await ApiClient.request("/push/unsubscribe", {
           method: "POST",
           body: JSON.stringify({ endpoint }),
@@ -253,7 +256,10 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
           "Notification" in window &&
           window.Notification.permission === "granted"
         ) {
-          newlyArrived.slice(0, 3).forEach(async (n) => {
+          newlyArrived
+            .filter((n) => !(hasPushSubRef.current && n.resource_type === "chat"))
+            .slice(0, 3)
+            .forEach(async (n) => {
             const targetUrl =
               n.resource_type === "competition" && n.resource_id
                 ? `/dashboard/competitions/${n.resource_id}`
@@ -301,7 +307,20 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
     loadNotifications();
     if (!user) return;
     const timer = setInterval(loadNotifications, 12000);
-    return () => clearInterval(timer);
+    const onSwMessage = (ev: MessageEvent) => {
+      if (ev.data?.type === "VOID_PUSH_RECEIVED") {
+        loadNotifications();
+      }
+    };
+    if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+      navigator.serviceWorker.addEventListener("message", onSwMessage);
+    }
+    return () => {
+      clearInterval(timer);
+      if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+        navigator.serviceWorker.removeEventListener("message", onSwMessage);
+      }
+    };
   }, [loadNotifications, user]);
 
   useEffect(() => {
