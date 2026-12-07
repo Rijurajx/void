@@ -161,17 +161,19 @@ export default function DiscoverPage() {
   };
 
   const loadSources = useCallback(async () => {
-    const res = await ApiClient.request<DiscoverSource[]>("/discover/sources");
+    const qs = activeWorkspace?.id ? `?workspace_id=${activeWorkspace.id}` : "";
+    const res = await ApiClient.request<DiscoverSource[]>(`/discover/sources${qs}`);
     if (res.success && res.data) {
       setSources(res.data);
       return res.data;
     }
     return [];
-  }, []);
+  }, [activeWorkspace?.id]);
 
   const loadItems = useCallback(async () => {
     const params = new URLSearchParams();
     params.set("sort", sort);
+    if (activeWorkspace?.id) params.set("workspace_id", activeWorkspace.id);
     if (tab === "interested") params.set("status", "interested");
     if (tab === "not_interested") params.set("status", "not_interested");
     if (sourceFilter !== "all") params.set("source_id", sourceFilter);
@@ -184,7 +186,7 @@ export default function DiscoverPage() {
     } else if (res.error) {
       setErrorMsg(res.error.message || "Failed to load discovered events.");
     }
-  }, [sort, tab, sourceFilter, selectedTags, query]);
+  }, [sort, tab, sourceFilter, selectedTags, query, activeWorkspace?.id]);
 
   const syncAll = useCallback(
     async (silent = false) => {
@@ -193,8 +195,10 @@ export default function DiscoverPage() {
         setSyncBanner(null);
         setErrorMsg(null);
       }
+      const params = new URLSearchParams({ model: selectedModel });
+      if (activeWorkspace?.id) params.set("workspace_id", activeWorkspace.id);
       const res = await ApiClient.request<SyncSummary>(
-        `/discover/sync?model=${encodeURIComponent(selectedModel)}`,
+        `/discover/sync?${params.toString()}`,
         { method: "POST" }
       );
       setSyncing(false);
@@ -211,7 +215,7 @@ export default function DiscoverPage() {
         setErrorMsg(res.error.message || "Failed to sync sources.");
       }
     },
-    [loadSources, loadItems, selectedModel]
+    [loadSources, loadItems, selectedModel, activeWorkspace?.id]
   );
 
   useEffect(() => {
@@ -247,8 +251,10 @@ export default function DiscoverPage() {
     if (!newSourceUrl.trim()) return;
     setAddingSource(true);
     setErrorMsg(null);
+    const params = new URLSearchParams({ auto_sync: "true", model: selectedModel });
+    if (activeWorkspace?.id) params.set("workspace_id", activeWorkspace.id);
     const res = await ApiClient.request<DiscoverSource>(
-      `/discover/sources?auto_sync=true&model=${encodeURIComponent(selectedModel)}`,
+      `/discover/sources?${params.toString()}`,
       {
         method: "POST",
         body: JSON.stringify({
@@ -272,8 +278,10 @@ export default function DiscoverPage() {
   const handleQuickPreset = async (preset: { name: string; url: string }) => {
     setAddingSource(true);
     setErrorMsg(null);
+    const params = new URLSearchParams({ auto_sync: "true", model: selectedModel });
+    if (activeWorkspace?.id) params.set("workspace_id", activeWorkspace.id);
     const res = await ApiClient.request<DiscoverSource>(
-      `/discover/sources?auto_sync=true&model=${encodeURIComponent(selectedModel)}`,
+      `/discover/sources?${params.toString()}`,
       {
         method: "POST",
         body: JSON.stringify({ name: preset.name, url: preset.url, is_active: true }),
@@ -296,7 +304,8 @@ export default function DiscoverPage() {
 
   const saveEditSource = async (id: string) => {
     setErrorMsg(null);
-    const res = await ApiClient.request<DiscoverSource>(`/discover/sources/${id}`, {
+    const qs = activeWorkspace?.id ? `?workspace_id=${activeWorkspace.id}` : "";
+    const res = await ApiClient.request<DiscoverSource>(`/discover/sources/${id}${qs}`, {
       method: "PATCH",
       body: JSON.stringify({ name: editName.trim(), url: editUrl.trim() }),
     });
@@ -309,7 +318,8 @@ export default function DiscoverPage() {
   };
 
   const toggleSourceActive = async (src: DiscoverSource) => {
-    const res = await ApiClient.request<DiscoverSource>(`/discover/sources/${src.id}`, {
+    const qs = activeWorkspace?.id ? `?workspace_id=${activeWorkspace.id}` : "";
+    const res = await ApiClient.request<DiscoverSource>(`/discover/sources/${src.id}${qs}`, {
       method: "PATCH",
       body: JSON.stringify({ is_active: !src.is_active }),
     });
@@ -319,7 +329,8 @@ export default function DiscoverPage() {
   };
 
   const deleteSource = async (id: string) => {
-    const res = await ApiClient.request(`/discover/sources/${id}`, { method: "DELETE" });
+    const qs = activeWorkspace?.id ? `?workspace_id=${activeWorkspace.id}` : "";
+    const res = await ApiClient.request(`/discover/sources/${id}${qs}`, { method: "DELETE" });
     if (res.success) {
       if (sourceFilter === id) setSourceFilter("all");
       await Promise.all([loadSources(), loadItems()]);
@@ -329,8 +340,10 @@ export default function DiscoverPage() {
   const syncSingleSource = async (id: string) => {
     setSyncingSourceId(id);
     setErrorMsg(null);
+    const params = new URLSearchParams({ model: selectedModel });
+    if (activeWorkspace?.id) params.set("workspace_id", activeWorkspace.id);
     const res = await ApiClient.request<SyncSummary>(
-      `/discover/sources/${id}/sync?model=${encodeURIComponent(selectedModel)}`,
+      `/discover/sources/${id}/sync?${params.toString()}`,
       {
         method: "POST",
       }
@@ -351,7 +364,8 @@ export default function DiscoverPage() {
     nextStatus: "new" | "interested" | "not_interested"
   ) => {
     setBusyItemId(item.id);
-    const res = await ApiClient.request<DiscoverItem>(`/discover/items/${item.id}/interest`, {
+    const qs = activeWorkspace?.id ? `?workspace_id=${activeWorkspace.id}` : "";
+    const res = await ApiClient.request<DiscoverItem>(`/discover/items/${item.id}/interest${qs}`, {
       method: "PATCH",
       body: JSON.stringify({ status: nextStatus }),
     });

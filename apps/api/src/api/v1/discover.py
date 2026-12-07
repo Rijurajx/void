@@ -29,9 +29,11 @@ router = APIRouter(prefix="/discover", tags=["Discover"])
 async def list_sources(
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
+    auth_service: Annotated[AuthorizationService, Depends(get_authorization_service)],
+    workspace_id: Optional[uuid.UUID] = Query(default=None),
 ):
     svc = DiscoverService(db)
-    sources = await svc.list_sources(current_user)
+    sources = await svc.list_sources(current_user, workspace_id=workspace_id, auth_service=auth_service)
     return ResponseEnvelope(data=[DiscoverSourceResponse.model_validate(s) for s in sources])
 
 
@@ -44,8 +46,10 @@ async def create_source(
     payload: DiscoverSourceCreate,
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
+    auth_service: Annotated[AuthorizationService, Depends(get_authorization_service)],
     auto_sync: bool = Query(default=True),
     model: Optional[str] = Query(default=None),
+    workspace_id: Optional[uuid.UUID] = Query(default=None),
 ):
     svc = DiscoverService(db)
     src = await svc.create_source(
@@ -53,6 +57,8 @@ async def create_source(
         url=payload.url,
         name=payload.name,
         is_active=payload.is_active,
+        workspace_id=workspace_id,
+        auth_service=auth_service,
     )
     if auto_sync and src.is_active:
         await svc.sync_source(current_user, src, model=model)
@@ -66,6 +72,8 @@ async def update_source(
     payload: DiscoverSourceUpdate,
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
+    auth_service: Annotated[AuthorizationService, Depends(get_authorization_service)],
+    workspace_id: Optional[uuid.UUID] = Query(default=None),
 ):
     svc = DiscoverService(db)
     src = await svc.update_source(
@@ -74,6 +82,8 @@ async def update_source(
         name=payload.name,
         url=payload.url,
         is_active=payload.is_active,
+        workspace_id=workspace_id,
+        auth_service=auth_service,
     )
     return ResponseEnvelope(data=DiscoverSourceResponse.model_validate(src))
 
@@ -83,9 +93,11 @@ async def delete_source(
     source_id: uuid.UUID,
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
+    auth_service: Annotated[AuthorizationService, Depends(get_authorization_service)],
+    workspace_id: Optional[uuid.UUID] = Query(default=None),
 ):
     svc = DiscoverService(db)
-    await svc.delete_source(current_user, source_id)
+    await svc.delete_source(current_user, source_id, workspace_id=workspace_id, auth_service=auth_service)
     return ResponseEnvelope(data={"deleted": True, "source_id": str(source_id)})
 
 
@@ -94,21 +106,26 @@ async def sync_single_source(
     source_id: uuid.UUID,
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
+    auth_service: Annotated[AuthorizationService, Depends(get_authorization_service)],
     model: Optional[str] = Query(default=None),
+    workspace_id: Optional[uuid.UUID] = Query(default=None),
 ):
     await ensure_discover_tables()
-    res = await db.execute(
-        select(DiscoverSource).where(
-            DiscoverSource.id == source_id,
-            DiscoverSource.user_id == current_user.id,
-        )
-    )
+    svc = DiscoverService(db)
+    await svc._assert_workspace_access(current_user, workspace_id, auth_service)
+    stmt = select(DiscoverSource).where(DiscoverSource.id == source_id)
+    if workspace_id is not None:
+        stmt = stmt.where(DiscoverSource.workspace_id == workspace_id)
+    else:
+        stmt = stmt.where(DiscoverSource.user_id == current_user.id)
+    res = await db.execute(stmt)
     src = res.scalar_one_or_none()
     if not src:
         from fastapi import HTTPException
         raise HTTPException(status_code=404, detail="Discover source not found.")
+    if src.workspace_id is not None:
+        await svc._assert_workspace_access(current_user, src.workspace_id, auth_service)
 
-    svc = DiscoverService(db)
     c, u, err = await svc.sync_source(current_user, src, model=model)
     return ResponseEnvelope(
         data=DiscoverSyncResponse(
@@ -124,10 +141,12 @@ async def sync_single_source(
 async def sync_all_sources(
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
+    auth_service: Annotated[AuthorizationService, Depends(get_authorization_service)],
     model: Optional[str] = Query(default=None),
+    workspace_id: Optional[uuid.UUID] = Query(default=None),
 ):
     svc = DiscoverService(db)
-    summary = await svc.sync_all_sources(current_user, model=model)
+    summary = await svc.sync_all_sources(current_user, model=model, workspace_id=workspace_id, auth_service=auth_service)
     return ResponseEnvelope(data=DiscoverSyncResponse(**summary))
 
 
@@ -135,11 +154,13 @@ async def sync_all_sources(
 async def list_discover_items(
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
+    auth_service: Annotated[AuthorizationService, Depends(get_authorization_service)],
     status_filter: Optional[str] = Query(default=None, alias="status"),
     tags: Optional[str] = Query(default=None, description="Comma-separated domain tags"),
     source_id: Optional[uuid.UUID] = Query(default=None),
     q: Optional[str] = Query(default=None),
     sort: str = Query(default="latest", pattern="^(latest|days_left_desc|days_left_asc)$"),
+    workspace_id: Optional[uuid.UUID] = Query(default=None),
 ):
     svc = DiscoverService(db)
     tags_list = [t.strip() for t in tags.split(",") if t.strip()] if tags else None
@@ -150,6 +171,8 @@ async def list_discover_items(
         source_id=source_id,
         query=q,
         sort=sort,
+        workspace_id=workspace_id,
+        auth_service=auth_service,
     )
     return ResponseEnvelope(data=[DiscoverItemResponse(**it) for it in items])
 
@@ -160,11 +183,19 @@ async def update_item_interest(
     payload: DiscoverInterestUpdate,
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
+    auth_service: Annotated[AuthorizationService, Depends(get_authorization_service)],
+    workspace_id: Optional[uuid.UUID] = Query(default=None),
 ):
     from datetime import datetime, timezone
 
     svc = DiscoverService(db)
-    item = await svc.set_interest(current_user, item_id, payload.status)
+    item = await svc.set_interest(
+        current_user,
+        item_id,
+        payload.status,
+        workspace_id=workspace_id,
+        auth_service=auth_service,
+    )
     now = datetime.now(timezone.utc)
     days_left = None
     if item.deadline_at:

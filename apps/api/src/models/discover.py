@@ -8,18 +8,21 @@ from src.models.base import Base, TimestampMixin
 
 
 class DiscoverSource(Base, TimestampMixin):
-    """User-saved website URLs tracked by the hackathon/event discovery engine."""
+    """Website URLs tracked by the hackathon/event discovery engine (workspace-shared or personal)."""
 
     __tablename__ = "discover_sources"
-    __table_args__ = (
-        UniqueConstraint("user_id", "url", name="uq_discover_sources_user_url"),
-    )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,
+        index=True,
+    )
+    workspace_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("workspaces.id", ondelete="CASCADE"),
+        nullable=True,
         index=True,
     )
     name: Mapped[str] = mapped_column(String(120), nullable=False)
@@ -32,18 +35,21 @@ class DiscoverSource(Base, TimestampMixin):
 
 
 class DiscoverItem(Base, TimestampMixin):
-    """Discovered hackathon/event listing from a tracked source with per-user triage state."""
+    """Discovered hackathon/event listing from a tracked source."""
 
     __tablename__ = "discover_items"
-    __table_args__ = (
-        UniqueConstraint("user_id", "external_key", name="uq_discover_items_user_key"),
-    )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,
+        index=True,
+    )
+    workspace_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("workspaces.id", ondelete="CASCADE"),
+        nullable=True,
         index=True,
     )
     source_id: Mapped[Optional[uuid.UUID]] = mapped_column(

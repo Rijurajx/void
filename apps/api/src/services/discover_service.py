@@ -10,7 +10,7 @@ from urllib.parse import urljoin, urlparse
 
 import httpx
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import select, text as sa_text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.config import settings
@@ -77,6 +77,10 @@ async def ensure_discover_tables() -> None:
                 DiscoverItem.__table__.create(sync_conn, checkfirst=True),
             )
         )
+        await conn.execute(sa_text("ALTER TABLE discover_sources ADD COLUMN IF NOT EXISTS workspace_id UUID REFERENCES workspaces(id) ON DELETE CASCADE"))
+        await conn.execute(sa_text("ALTER TABLE discover_items ADD COLUMN IF NOT EXISTS workspace_id UUID REFERENCES workspaces(id) ON DELETE CASCADE"))
+        await conn.execute(sa_text("ALTER TABLE discover_sources DROP CONSTRAINT IF EXISTS uq_discover_sources_user_url"))
+        await conn.execute(sa_text("ALTER TABLE discover_items DROP CONSTRAINT IF EXISTS uq_discover_items_user_key"))
     _discover_tables_ensured = True
 
 
@@ -676,13 +680,36 @@ class DiscoverService:
     def __init__(self, db: AsyncSession):
         self.db = db
 
-    async def list_sources(self, user: User) -> List[DiscoverSource]:
+    async def _assert_workspace_access(
+        self,
+        user: User,
+        workspace_id: Optional[uuid.UUID],
+        auth_service: Optional[AuthorizationService] = None,
+    ) -> None:
+        if workspace_id is None:
+            return
+        auth = auth_service or AuthorizationService(self.db)
+        role = await auth.get_workspace_role(user.id, workspace_id)
+        if not role:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied to this workspace.",
+            )
+
+    async def list_sources(
+        self,
+        user: User,
+        workspace_id: Optional[uuid.UUID] = None,
+        auth_service: Optional[AuthorizationService] = None,
+    ) -> List[DiscoverSource]:
         await ensure_discover_tables()
-        res = await self.db.execute(
-            select(DiscoverSource)
-            .where(DiscoverSource.user_id == user.id)
-            .order_by(DiscoverSource.created_at.desc())
-        )
+        await self._assert_workspace_access(user, workspace_id, auth_service)
+        stmt = select(DiscoverSource)
+        if workspace_id is not None:
+            stmt = stmt.where(DiscoverSource.workspace_id == workspace_id)
+        else:
+            stmt = stmt.where(DiscoverSource.user_id == user.id, DiscoverSource.workspace_id.is_(None))
+        res = await self.db.execute(stmt.order_by(DiscoverSource.created_at.desc()))
         return list(res.scalars().all())
 
     async def create_source(
@@ -691,23 +718,27 @@ class DiscoverService:
         url: str,
         name: Optional[str] = None,
         is_active: bool = True,
+        workspace_id: Optional[uuid.UUID] = None,
+        auth_service: Optional[AuthorizationService] = None,
     ) -> DiscoverSource:
         await ensure_discover_tables()
+        await self._assert_workspace_access(user, workspace_id, auth_service)
         clean_url = validate_public_url(url)
-        existing = await self.db.execute(
-            select(DiscoverSource).where(
-                DiscoverSource.user_id == user.id,
-                DiscoverSource.url == clean_url,
-            )
-        )
+        dup_stmt = select(DiscoverSource).where(DiscoverSource.url == clean_url)
+        if workspace_id is not None:
+            dup_stmt = dup_stmt.where(DiscoverSource.workspace_id == workspace_id)
+        else:
+            dup_stmt = dup_stmt.where(DiscoverSource.user_id == user.id, DiscoverSource.workspace_id.is_(None))
+        existing = await self.db.execute(dup_stmt)
         if existing.scalar_one_or_none():
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="This website URL is already saved in your Discover sources.",
+                detail="This website URL is already saved in this workspace's Discover sources.",
             )
 
         src = DiscoverSource(
             user_id=user.id,
+            workspace_id=workspace_id,
             name=_derive_source_name(clean_url, name),
             url=clean_url,
             is_active=is_active,
@@ -724,27 +755,34 @@ class DiscoverService:
         name: Optional[str] = None,
         url: Optional[str] = None,
         is_active: Optional[bool] = None,
+        workspace_id: Optional[uuid.UUID] = None,
+        auth_service: Optional[AuthorizationService] = None,
     ) -> DiscoverSource:
         await ensure_discover_tables()
-        res = await self.db.execute(
-            select(DiscoverSource).where(
-                DiscoverSource.id == source_id,
-                DiscoverSource.user_id == user.id,
-            )
-        )
+        await self._assert_workspace_access(user, workspace_id, auth_service)
+        stmt = select(DiscoverSource).where(DiscoverSource.id == source_id)
+        if workspace_id is not None:
+            stmt = stmt.where(DiscoverSource.workspace_id == workspace_id)
+        else:
+            stmt = stmt.where(DiscoverSource.user_id == user.id)
+        res = await self.db.execute(stmt)
         src = res.scalar_one_or_none()
         if not src:
             raise HTTPException(status_code=404, detail="Discover source not found.")
+        if src.workspace_id is not None:
+            await self._assert_workspace_access(user, src.workspace_id, auth_service)
 
         if url is not None:
             clean_url = validate_public_url(url)
-            dup = await self.db.execute(
-                select(DiscoverSource).where(
-                    DiscoverSource.user_id == user.id,
-                    DiscoverSource.url == clean_url,
-                    DiscoverSource.id != source_id,
-                )
+            dup_stmt = select(DiscoverSource).where(
+                DiscoverSource.url == clean_url,
+                DiscoverSource.id != source_id,
             )
+            if src.workspace_id is not None:
+                dup_stmt = dup_stmt.where(DiscoverSource.workspace_id == src.workspace_id)
+            else:
+                dup_stmt = dup_stmt.where(DiscoverSource.user_id == user.id, DiscoverSource.workspace_id.is_(None))
+            dup = await self.db.execute(dup_stmt)
             if dup.scalar_one_or_none():
                 raise HTTPException(status_code=409, detail="Another source already uses this URL.")
             src.url = clean_url
@@ -760,17 +798,26 @@ class DiscoverService:
         await self.db.refresh(src)
         return src
 
-    async def delete_source(self, user: User, source_id: uuid.UUID) -> None:
+    async def delete_source(
+        self,
+        user: User,
+        source_id: uuid.UUID,
+        workspace_id: Optional[uuid.UUID] = None,
+        auth_service: Optional[AuthorizationService] = None,
+    ) -> None:
         await ensure_discover_tables()
-        res = await self.db.execute(
-            select(DiscoverSource).where(
-                DiscoverSource.id == source_id,
-                DiscoverSource.user_id == user.id,
-            )
-        )
+        await self._assert_workspace_access(user, workspace_id, auth_service)
+        stmt = select(DiscoverSource).where(DiscoverSource.id == source_id)
+        if workspace_id is not None:
+            stmt = stmt.where(DiscoverSource.workspace_id == workspace_id)
+        else:
+            stmt = stmt.where(DiscoverSource.user_id == user.id)
+        res = await self.db.execute(stmt)
         src = res.scalar_one_or_none()
         if not src:
             raise HTTPException(status_code=404, detail="Discover source not found.")
+        if src.workspace_id is not None:
+            await self._assert_workspace_access(user, src.workspace_id, auth_service)
         await self.db.delete(src)
         await self.db.flush()
 
@@ -910,12 +957,12 @@ class DiscoverService:
             location = str(ev.get("location") or "").strip()[:175] or None
             tags = _normalize_tags(ev.get("tags"), title, summary)
 
-            existing_res = await self.db.execute(
-                select(DiscoverItem).where(
-                    DiscoverItem.user_id == user.id,
-                    DiscoverItem.external_key == external_key,
-                )
-            )
+            item_stmt = select(DiscoverItem).where(DiscoverItem.external_key == external_key)
+            if source.workspace_id is not None:
+                item_stmt = item_stmt.where(DiscoverItem.workspace_id == source.workspace_id)
+            else:
+                item_stmt = item_stmt.where(DiscoverItem.user_id == user.id, DiscoverItem.workspace_id.is_(None))
+            existing_res = await self.db.execute(item_stmt)
             item = existing_res.scalar_one_or_none()
             if item:
                 item.title = title
@@ -938,6 +985,7 @@ class DiscoverService:
             else:
                 item = DiscoverItem(
                     user_id=user.id,
+                    workspace_id=source.workspace_id,
                     source_id=source.id,
                     source_name=source.name,
                     source_url=source.url,
@@ -966,8 +1014,14 @@ class DiscoverService:
         await self.db.flush()
         return created_count, updated_count, None
 
-    async def sync_all_sources(self, user: User, model: Optional[str] = None) -> Dict[str, Any]:
-        sources = await self.list_sources(user)
+    async def sync_all_sources(
+        self,
+        user: User,
+        model: Optional[str] = None,
+        workspace_id: Optional[uuid.UUID] = None,
+        auth_service: Optional[AuthorizationService] = None,
+    ) -> Dict[str, Any]:
+        sources = await self.list_sources(user, workspace_id=workspace_id, auth_service=auth_service)
         active = [s for s in sources if s.is_active]
         total_created = 0
         total_updated = 0
@@ -993,9 +1047,16 @@ class DiscoverService:
         source_id: Optional[uuid.UUID] = None,
         query: Optional[str] = None,
         sort: str = "latest",
+        workspace_id: Optional[uuid.UUID] = None,
+        auth_service: Optional[AuthorizationService] = None,
     ) -> List[Dict[str, Any]]:
         await ensure_discover_tables()
-        stmt = select(DiscoverItem).where(DiscoverItem.user_id == user.id)
+        await self._assert_workspace_access(user, workspace_id, auth_service)
+        stmt = select(DiscoverItem)
+        if workspace_id is not None:
+            stmt = stmt.where(DiscoverItem.workspace_id == workspace_id)
+        else:
+            stmt = stmt.where(DiscoverItem.user_id == user.id, DiscoverItem.workspace_id.is_(None))
         if source_id:
             stmt = stmt.where(DiscoverItem.source_id == source_id)
 
@@ -1084,18 +1145,26 @@ class DiscoverService:
         return enriched
 
     async def set_interest(
-        self, user: User, item_id: uuid.UUID, new_status: str
+        self,
+        user: User,
+        item_id: uuid.UUID,
+        new_status: str,
+        workspace_id: Optional[uuid.UUID] = None,
+        auth_service: Optional[AuthorizationService] = None,
     ) -> DiscoverItem:
         await ensure_discover_tables()
-        res = await self.db.execute(
-            select(DiscoverItem).where(
-                DiscoverItem.id == item_id,
-                DiscoverItem.user_id == user.id,
-            )
-        )
+        await self._assert_workspace_access(user, workspace_id, auth_service)
+        stmt = select(DiscoverItem).where(DiscoverItem.id == item_id)
+        if workspace_id is not None:
+            stmt = stmt.where(DiscoverItem.workspace_id == workspace_id)
+        else:
+            stmt = stmt.where(DiscoverItem.user_id == user.id)
+        res = await self.db.execute(stmt)
         item = res.scalar_one_or_none()
         if not item:
             raise HTTPException(status_code=404, detail="Discover item not found.")
+        if item.workspace_id is not None:
+            await self._assert_workspace_access(user, item.workspace_id, auth_service)
         item.status = new_status
         await self.db.flush()
         await self.db.refresh(item)
@@ -1119,7 +1188,7 @@ class DiscoverService:
         res = await self.db.execute(
             select(DiscoverItem).where(
                 DiscoverItem.id == item_id,
-                DiscoverItem.user_id == user.id,
+                (DiscoverItem.workspace_id == workspace_id) | (DiscoverItem.user_id == user.id),
             )
         )
         item = res.scalar_one_or_none()
