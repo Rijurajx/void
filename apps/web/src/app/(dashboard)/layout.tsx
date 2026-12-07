@@ -24,6 +24,7 @@ import {
   BookOpen,
   Compass,
   Activity,
+  MessageSquare,
 } from "lucide-react";
 import { WorkspaceProvider, useWorkspace } from "@/components/providers/workspace-provider";
 import { CommandSearchModal } from "@/components/search/command-search-modal";
@@ -88,6 +89,16 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
     return () => clearInterval(timer);
   }, [loadNotifications, user]);
 
+  useEffect(() => {
+    if (!user) return;
+    const ping = () => {
+      ApiClient.request("/chat/presence/heartbeat", { method: "POST" });
+    };
+    ping();
+    const hb = setInterval(ping, 25000);
+    return () => clearInterval(hb);
+  }, [user]);
+
   const unreadCount = notifications.filter((n) => !n.is_read).length;
 
   const markNotificationRead = async (notif: NotificationItem) => {
@@ -102,6 +113,8 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
       router.push(`/dashboard/competitions/${notif.resource_id}`);
     } else if (notif.resource_type === "project" && notif.resource_id) {
       router.push(`/dashboard/projects/${notif.resource_id}`);
+    } else if (notif.resource_type === "chat" && notif.resource_id) {
+      router.push(`/dashboard/chat?thread=${notif.resource_id}`);
     } else {
       router.push("/dashboard/calendar");
     }
@@ -384,6 +397,10 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                   <Link href="/dashboard/discover" className={navItemClass("/dashboard/discover")}>
                     <Compass className="w-4 h-4 text-text-muted" />
                     <span>Discover</span>
+                  </Link>
+                  <Link href="/dashboard/chat" className={navItemClass("/dashboard/chat")}>
+                    <MessageSquare className="w-4 h-4 text-text-muted" />
+                    <span>Chat</span>
                   </Link>
                   <Link href="/dashboard/ai-usage" className={navItemClass("/dashboard/ai-usage")}>
                     <Activity className="w-4 h-4 text-text-muted" />

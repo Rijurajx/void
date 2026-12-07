@@ -26,6 +26,14 @@ from src.models.api_token import UserApiToken
 from src.models.oauth import OAuthClient, OAuthAuthorizationCode, OAuthToken, McpAuditLog
 from src.models.discover import DiscoverSource, DiscoverItem
 from src.models.ai_usage import GeminiUsageLog
+from src.models.chat import (
+    ChatAttachment,
+    ChatMessage,
+    ChatParticipant,
+    ChatPresence,
+    ChatThread,
+    ChatUserMute,
+)
 
 __all__ = [
     "Base",
@@ -43,6 +51,12 @@ __all__ = [
     "DiscoverSource",
     "DiscoverItem",
     "GeminiUsageLog",
+    "ChatThread",
+    "ChatParticipant",
+    "ChatMessage",
+    "ChatAttachment",
+    "ChatUserMute",
+    "ChatPresence",
     "User",
     "AuthIdentity",
     "PrivateMemberCredential",

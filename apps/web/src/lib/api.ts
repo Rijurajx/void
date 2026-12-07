@@ -105,7 +105,7 @@ export class ApiClient {
     void this.request(endpoint).catch(() => {});
   }
 
-  private static getToken(): string | null {
+  static getToken(): string | null {
     return getTabItem("void_access_token");
   }
 
