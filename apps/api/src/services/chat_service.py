@@ -658,26 +658,6 @@ class ChatService:
             "_push_jobs": push_jobs,
         }
 
-
-async def dispatch_chat_pushes_background(push_jobs: List[Dict[str, Any]]) -> None:
-    """Send Web Push notifications concurrently in background so send_message returns immediately."""
-    if not push_jobs:
-        return
-    import asyncio
-
-    async def _send_one(job: Dict[str, Any]) -> None:
-        async with async_session_maker() as session:
-            await PushService(session).send_push_to_user(
-                user_id=job["user_id"],
-                title=job["title"],
-                body=job["body"],
-                url=job["url"],
-                tag=job["tag"],
-            )
-            await session.commit()
-
-    await asyncio.gather(*(_send_one(j) for j in push_jobs), return_exceptions=True)
-
     async def mute_thread(self, user: User, thread_id: uuid.UUID, is_muted: bool) -> Dict[str, Any]:
         await ensure_chat_tables()
         _th, part = await self._require_thread_participant(user, thread_id)
@@ -834,3 +814,23 @@ async def dispatch_chat_pushes_background(push_jobs: List[Dict[str, Any]]) -> No
             "competitions": [{"id": str(c.id), "title": c.name} for c in comp_res.scalars().all()],
             "researches": res_items,
         }
+
+
+async def dispatch_chat_pushes_background(push_jobs: List[Dict[str, Any]]) -> None:
+    """Send Web Push notifications concurrently in background so send_message returns immediately."""
+    if not push_jobs:
+        return
+    import asyncio
+
+    async def _send_one(job: Dict[str, Any]) -> None:
+        async with async_session_maker() as session:
+            await PushService(session).send_push_to_user(
+                user_id=job["user_id"],
+                title=job["title"],
+                body=job["body"],
+                url=job["url"],
+                tag=job["tag"],
+            )
+            await session.commit()
+
+    await asyncio.gather(*(_send_one(j) for j in push_jobs), return_exceptions=True)

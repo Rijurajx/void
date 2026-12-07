@@ -175,6 +175,9 @@ function ChatContent() {
   const [confirmBusy, setConfirmBusy] = useState(false);
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressTriggeredRef = useRef(false);
+  const pollEpochRef = useRef(0);
+  const sendingCountRef = useRef(0);
+  const recentlySentIdsRef = useRef<Set<string>>(new Set());
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
@@ -240,10 +243,27 @@ function ChatContent() {
   }, []);
 
   const loadMessages = useCallback(async (threadId: string, silent = false) => {
+    if (silent && sendingCountRef.current > 0) return;
+    const reqEpoch = pollEpochRef.current;
     if (!silent) setLoadingMessages(true);
     const res = await ApiClient.request<ChatMessageItem[]>(`/chat/threads/${threadId}/messages`);
     if (res.success && res.data) {
-      setMessages(res.data);
+      // Discard stale poll responses if a newer send or thread switch happened mid-flight
+      if (silent && reqEpoch !== pollEpochRef.current) {
+        return;
+      }
+      setMessages((prev) => {
+        const serverIds = new Set(res.data!.map((m) => m.id));
+        const pendingOptimistic = prev.filter((m) => m.id.startsWith("temp-") && m.thread_id === threadId);
+        const recentlyConfirmed = prev.filter(
+          (m) =>
+            !m.id.startsWith("temp-") &&
+            m.thread_id === threadId &&
+            !serverIds.has(m.id) &&
+            recentlySentIdsRef.current.has(m.id)
+        );
+        return [...res.data!, ...recentlyConfirmed, ...pendingOptimistic];
+      });
     }
     if (!silent) setLoadingMessages(false);
   }, []);
@@ -555,34 +575,53 @@ function ChatContent() {
       delivery_status: "sending",
       created_at: new Date().toISOString(),
     };
+    pollEpochRef.current += 1;
+    sendingCountRef.current += 1;
     setMessages((prev) => [...prev, optimisticMsg]);
     setText("");
     setStagedAttachments([]);
     setStagedContexts([]);
     setStagedMentions([]);
 
-    const res = await ApiClient.request<ChatMessageItem>(`/chat/threads/${activeThreadId}/messages`, {
-      method: "POST",
-      body: JSON.stringify({
-        content: trimmed,
-        message_type: msgType,
-        attachments: snapshotAttachments,
-        context_refs: snapshotContexts,
-        mentions: snapshotMentions,
-      }),
-    });
-    if (res.success && res.data) {
-      setMessages((prev) => prev.map((m) => (m.id === tempId ? res.data! : m)));
-      loadSidebarData();
-    } else {
-      setMessages((prev) => prev.filter((m) => m.id !== tempId));
-      setText(trimmed);
-      setStagedAttachments(snapshotAttachments);
-      setStagedContexts(snapshotContexts);
-      setStagedMentions(snapshotMentions);
-      if (res.error) {
-        setErrorMsg(res.error.message || "Failed to send message.");
+    try {
+      const res = await ApiClient.request<ChatMessageItem>(`/chat/threads/${activeThreadId}/messages`, {
+        method: "POST",
+        body: JSON.stringify({
+          content: trimmed,
+          message_type: msgType,
+          attachments: snapshotAttachments,
+          context_refs: snapshotContexts,
+          mentions: snapshotMentions,
+        }),
+      });
+      if (res.success && res.data) {
+        const confirmed = res.data;
+        recentlySentIdsRef.current.add(confirmed.id);
+        setTimeout(() => recentlySentIdsRef.current.delete(confirmed.id), 15000);
+        pollEpochRef.current += 1;
+        setMessages((prev) => {
+          const hasTemp = prev.some((m) => m.id === tempId);
+          if (hasTemp) {
+            return prev.map((m) => (m.id === tempId ? confirmed : m));
+          }
+          if (prev.some((m) => m.id === confirmed.id)) {
+            return prev.map((m) => (m.id === confirmed.id ? confirmed : m));
+          }
+          return [...prev, confirmed];
+        });
+        loadSidebarData();
+      } else {
+        setMessages((prev) => prev.filter((m) => m.id !== tempId));
+        setText(trimmed);
+        setStagedAttachments(snapshotAttachments);
+        setStagedContexts(snapshotContexts);
+        setStagedMentions(snapshotMentions);
+        if (res.error) {
+          setErrorMsg(res.error.message || "Failed to send message.");
+        }
       }
+    } finally {
+      sendingCountRef.current = Math.max(0, sendingCountRef.current - 1);
     }
   };
 

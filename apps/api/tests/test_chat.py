@@ -2,7 +2,20 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from src.models.chat import ChatPresence
-from src.services.chat_service import _serialize_presence
+from src.services.chat_service import ChatService, _serialize_presence
+
+
+def test_chat_service_methods_attached():
+    for method in (
+        "upload_attachment",
+        "get_attachment",
+        "mute_thread",
+        "clear_thread_messages",
+        "delete_thread",
+        "mute_user",
+        "get_context_options",
+    ):
+        assert hasattr(ChatService, method)
 
 
 def test_chat_presence_privacy_controls():
