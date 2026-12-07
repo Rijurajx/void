@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Set, Tuple
 from fastapi import HTTPException, status
-from sqlalchemy import select, text as sa_text, update
+from sqlalchemy import delete, select, text as sa_text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.database import async_session_maker, engine
@@ -665,14 +665,29 @@ class ChatService:
         await self.db.flush()
         return {"thread_id": str(thread_id), "is_muted": is_muted}
 
+    async def _delete_thread_attachments(self, thread_id: uuid.UUID) -> None:
+        msgs_res = await self.db.execute(
+            select(ChatMessage.attachments).where(ChatMessage.thread_id == thread_id)
+        )
+        att_ids: List[uuid.UUID] = []
+        for att_list in msgs_res.scalars().all():
+            if not isinstance(att_list, list):
+                continue
+            for att in att_list:
+                raw_id = att.get("id") if isinstance(att, dict) else None
+                if raw_id:
+                    try:
+                        att_ids.append(uuid.UUID(str(raw_id)))
+                    except ValueError:
+                        pass
+        if att_ids:
+            await self.db.execute(delete(ChatAttachment).where(ChatAttachment.id.in_(att_ids)))
+
     async def clear_thread_messages(self, user: User, thread_id: uuid.UUID) -> Dict[str, Any]:
         await ensure_chat_tables()
         th, _part = await self._require_thread_participant(user, thread_id)
-        await self.db.execute(
-            update(ChatMessage)
-            .where(ChatMessage.thread_id == thread_id, ChatMessage.is_deleted.is_(False))
-            .values(is_deleted=True)
-        )
+        await self._delete_thread_attachments(thread_id)
+        await self.db.execute(delete(ChatMessage).where(ChatMessage.thread_id == thread_id))
         th.last_message_at = None
         await self.db.flush()
         return {"cleared": True, "thread_id": str(thread_id)}
@@ -681,6 +696,7 @@ class ChatService:
         await ensure_chat_tables()
         th, part = await self._require_thread_participant(user, thread_id)
         if th.thread_type == "dm" or part.role == "admin" or th.created_by == user.id:
+            await self._delete_thread_attachments(thread_id)
             await self.db.delete(th)
         else:
             await self.db.delete(part)
