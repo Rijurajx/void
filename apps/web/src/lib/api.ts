@@ -202,10 +202,25 @@ export class ApiClient {
         headers["Authorization"] = `Bearer ${token}`;
       }
 
-      const response = await fetch(`${API_BASE_URL}${endpoint}`, {
-        ...options,
-        headers,
-      });
+      let response: Response;
+      try {
+        response = await fetch(`${API_BASE_URL}${endpoint}`, {
+          ...options,
+          headers,
+        });
+      } catch (err) {
+        return {
+          success: false,
+          data: null,
+          error: {
+            code: "NETWORK_ERROR",
+            message:
+              err instanceof Error && err.message !== "Failed to fetch"
+                ? err.message
+                : "Cannot connect to API server. Make sure the backend is running.",
+          },
+        };
+      }
 
       if (
         response.status === 401 &&

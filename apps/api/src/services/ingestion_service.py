@@ -3,6 +3,7 @@ import ipaddress
 import json
 import re
 import socket
+import time
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
@@ -15,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from src.core.config import settings
+from src.services.ai_usage_service import log_gemini_usage
 from src.core.security import hash_token_sha256
 from src.models.access_grant import ResourceAccessGrant
 from src.models.competition import Competition, CompetitionRound, CompetitionTrack
@@ -257,7 +259,12 @@ def _heuristic_extract_facts(
     return facts
 
 
-async def _gemini_extract_facts(text: str, source_url: Optional[str]) -> Optional[List[Dict[str, Any]]]:
+async def _gemini_extract_facts(
+    text: str,
+    source_url: Optional[str],
+    user_id: Optional[uuid.UUID] = None,
+    db: Optional[AsyncSession] = None,
+) -> Optional[List[Dict[str, Any]]]:
     """Use Gemini API when GEMINI_API_KEY is configured to extract structured competition facts."""
     if not settings.GEMINI_API_KEY:
         return None
@@ -273,9 +280,11 @@ async def _gemini_extract_facts(text: str, source_url: Optional[str]) -> Optiona
         f"Page Text:\n{text[:12000]}"
     )
 
-    endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key={settings.GEMINI_API_KEY}"
+    model_name = "gemini-3-flash-preview"
+    endpoint = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={settings.GEMINI_API_KEY}"
     try:
         async with httpx.AsyncClient(timeout=15.0) as client:
+            t0 = time.monotonic()
             resp = await client.post(
                 endpoint,
                 json={
@@ -283,9 +292,28 @@ async def _gemini_extract_facts(text: str, source_url: Optional[str]) -> Optiona
                     "generationConfig": {"responseMimeType": "application/json"},
                 },
             )
+            latency_ms = int((time.monotonic() - t0) * 1000)
             if resp.status_code != 200:
+                await log_gemini_usage(
+                    model=model_name,
+                    feature="ingestion",
+                    status_code=resp.status_code,
+                    latency_ms=latency_ms,
+                    error_message=resp.text[:250],
+                    user_id=user_id,
+                    db=db,
+                )
                 return None
             data = resp.json()
+            await log_gemini_usage(
+                model=model_name,
+                feature="ingestion",
+                status_code=200,
+                latency_ms=latency_ms,
+                resp_json=data,
+                user_id=user_id,
+                db=db,
+            )
             raw_json = data["candidates"][0]["content"]["parts"][0]["text"]
             parsed = json.loads(raw_json)
             if isinstance(parsed, list):
@@ -380,7 +408,7 @@ class IngestionService:
         self.db.add(source_record)
         await self.db.flush()
 
-        extracted = await _gemini_extract_facts(normalized_text, final_url or url)
+        extracted = await _gemini_extract_facts(normalized_text, final_url or url, user_id=user.id, db=self.db)
         if not extracted:
             extracted = _heuristic_extract_facts(normalized_text, meta, final_url or url)
 

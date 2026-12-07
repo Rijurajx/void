@@ -40,6 +40,7 @@ from src.services.oauth_service import (
     record_mcp_audit,
 )
 from src.services.workspace_service import WorkspaceService
+from src.services.ai_usage_service import AiUsageService
 
 router = APIRouter(tags=["MCP"])
 
@@ -351,6 +352,37 @@ MCP_TOOLS: List[Dict[str, Any]] = [
                 "regenerate_token": {"type": "boolean"},
             },
             "required": ["workspace_id", "resource_type", "resource_id"],
+        },
+    },
+    {
+        "name": "get_ai_usage_and_quotas",
+        "description": (
+            "Query Gemini AI token consumption, remaining daily/monthly request quotas per model, "
+            "top consuming workspace members, top consuming services (Void Agent, Discover, URL Ingestion), "
+            "daily breakdown, and filtered logs by date, month, user, service, or model."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "workspace_id": {"type": "string", "description": "Optional workspace UUID to aggregate across workspace members"},
+                "tier": {"type": "string", "enum": ["free", "tier1"], "default": "free"},
+                "period": {"type": "string", "enum": ["today", "date", "month"], "default": "today"},
+                "date": {"type": "string", "description": "YYYY-MM-DD (used when period='date')"},
+                "month": {"type": "string", "description": "YYYY-MM (used when period='month')"},
+                "filter_user_id": {"type": "string", "description": "Optional user UUID to filter by"},
+                "user_query": {"type": "string", "description": "Optional member name or email substring to filter by"},
+                "feature": {
+                    "type": "string",
+                    "enum": ["all", "void_agent", "discover", "discover_extract", "discover_search", "ingestion"],
+                    "default": "all",
+                },
+                "model": {"type": "string", "description": "Optional Gemini model ID (e.g. gemini-3-flash-preview)"},
+                "sort": {
+                    "type": "string",
+                    "enum": ["date_desc", "date_asc", "tokens_desc", "tokens_asc"],
+                    "default": "date_desc",
+                },
+            },
         },
     },
 ]
@@ -747,6 +779,38 @@ async def _execute_tool(
         flag_modified(obj, "custom_field_values")
         await db.flush()
         return {"enabled": enabled, "visibility": visibility, "allowed_emails": cfv["share_config"]["allowed_emails"], "share_url": f"{settings.FRONTEND_ORIGIN}/share/{token}"}
+
+    if name == "get_ai_usage_and_quotas":
+        ws_id = uuid.UUID(args["workspace_id"]) if args.get("workspace_id") else None
+        filter_uid = uuid.UUID(args["filter_user_id"]) if args.get("filter_user_id") else None
+        user_q = (args.get("user_query") or "").strip().lower()
+
+        if ws_id and not filter_uid and user_q:
+            mem_res = await db.execute(
+                select(User)
+                .join(WorkspaceMembership, WorkspaceMembership.user_id == User.id)
+                .where(WorkspaceMembership.workspace_id == ws_id)
+            )
+            for m in mem_res.scalars().all():
+                if user_q in (m.display_name or "").lower() or user_q in (m.email or "").lower():
+                    filter_uid = m.id
+                    break
+
+        usage_svc = AiUsageService(db)
+        return await usage_svc.get_dashboard(
+            user_id=user.id,
+            tier=args.get("tier") or "free",
+            period=args.get("period") or "today",
+            target_date=args.get("date"),
+            target_month=args.get("month"),
+            workspace_id=ws_id,
+            filter_user_id=filter_uid,
+            feature_filter=args.get("feature"),
+            model_filter=args.get("model"),
+            log_sort=args.get("sort") or "date_desc",
+            current_user=user,
+            auth_service=authz,
+        )
 
     raise HTTPException(status_code=400, detail=f"Unknown MCP tool: {name}")
 

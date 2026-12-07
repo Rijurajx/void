@@ -24,6 +24,8 @@ from src.models.research import Research
 from src.models.user_preference import UserPreference
 from src.models.api_token import UserApiToken
 from src.models.oauth import OAuthClient, OAuthAuthorizationCode, OAuthToken, McpAuditLog
+from src.models.discover import DiscoverSource, DiscoverItem
+from src.models.ai_usage import GeminiUsageLog
 
 __all__ = [
     "Base",
@@ -38,6 +40,9 @@ __all__ = [
     "OAuthAuthorizationCode",
     "OAuthToken",
     "McpAuditLog",
+    "DiscoverSource",
+    "DiscoverItem",
+    "GeminiUsageLog",
     "User",
     "AuthIdentity",
     "PrivateMemberCredential",

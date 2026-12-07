@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from src.core.config import settings
+from src.services.ai_usage_service import log_gemini_usage
 from src.models.access_grant import ResourceAccessGrant
 from src.models.competition import Competition, ProjectCompetitionRelation
 from src.models.project import Project
@@ -427,6 +428,7 @@ class VoidAiService:
                         f"https://generativelanguage.googleapis.com/v1beta/models/"
                         f"{candidate}:generateContent?key={settings.GEMINI_API_KEY}"
                     )
+                    t0 = time.monotonic()
                     resp = await client.post(
                         endpoint,
                         json={
@@ -434,11 +436,30 @@ class VoidAiService:
                             "contents": gemini_contents,
                         },
                     )
+                    latency_ms = int((time.monotonic() - t0) * 1000)
                     if resp.status_code == 200:
                         data = resp.json()
+                        await log_gemini_usage(
+                            model=candidate,
+                            feature="void_agent",
+                            status_code=200,
+                            latency_ms=latency_ms,
+                            resp_json=data,
+                            user_id=user.id,
+                            db=self.db,
+                        )
                         reply = data["candidates"][0]["content"]["parts"][0]["text"]
                         return reply, used_rag, context_summary
                     last_err = f"HTTP {resp.status_code} ({candidate}): {resp.text[:250]}"
+                    await log_gemini_usage(
+                        model=candidate,
+                        feature="void_agent",
+                        status_code=resp.status_code,
+                        latency_ms=latency_ms,
+                        error_message=last_err,
+                        user_id=user.id,
+                        db=self.db,
+                    )
                     if resp.status_code not in (404, 429, 503):
                         break
                 return (

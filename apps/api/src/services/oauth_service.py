@@ -52,6 +52,7 @@ TOOL_REQUIRED_SCOPE: Dict[str, str] = {
     "create_research": "researches:write",
     "update_research": "researches:write",
     "configure_share_link": "share:write",
+    "get_ai_usage_and_quotas": "workspaces:read",
 }
 
 _oauth_tables_ensured = False
