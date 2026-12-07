@@ -34,6 +34,7 @@ from src.models.chat import (
     ChatThread,
     ChatUserMute,
 )
+from src.models.push import PushSubscription, VapidKeyConfig
 
 __all__ = [
     "Base",
@@ -57,6 +58,8 @@ __all__ = [
     "ChatAttachment",
     "ChatUserMute",
     "ChatPresence",
+    "PushSubscription",
+    "VapidKeyConfig",
     "User",
     "AuthIdentity",
     "PrivateMemberCredential",

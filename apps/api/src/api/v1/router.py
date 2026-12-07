@@ -15,6 +15,7 @@ from src.api.v1.mcp import router as mcp_router
 from src.api.v1.oauth import router as oauth_router
 from src.api.v1.discover import router as discover_router
 from src.api.v1.chat import router as chat_router
+from src.api.v1.push import router as push_router
 
 api_v1_router = APIRouter()
 api_v1_router.include_router(auth_router)
@@ -33,3 +34,4 @@ api_v1_router.include_router(mcp_router)
 api_v1_router.include_router(oauth_router)
 api_v1_router.include_router(discover_router)
 api_v1_router.include_router(chat_router)
+api_v1_router.include_router(push_router)

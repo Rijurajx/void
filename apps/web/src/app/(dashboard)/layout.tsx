@@ -58,22 +58,94 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   const seenNotifIdsRef = useRef<Set<string>>(new Set());
   const initialNotifLoadDoneRef = useRef(false);
 
+  const subscribeWebPush = useCallback(async () => {
+    if (
+      typeof window === "undefined" ||
+      !("serviceWorker" in navigator) ||
+      !("PushManager" in window) ||
+      window.Notification.permission !== "granted"
+    ) {
+      return;
+    }
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        const keyRes = await ApiClient.request<{ public_key: string }>("/push/vapid-public-key");
+        if (!keyRes.success || !keyRes.data?.public_key) return;
+        const b64 = keyRes.data.public_key.replace(/-/g, "+").replace(/_/g, "/");
+        const pad = "=".repeat((4 - (b64.length % 4)) % 4);
+        const raw = window.atob(b64 + pad);
+        const appKey = new Uint8Array(raw.length);
+        for (let i = 0; i < raw.length; i++) appKey[i] = raw.charCodeAt(i);
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: appKey,
+        });
+      }
+      const jsonSub = sub.toJSON();
+      if (jsonSub.endpoint && jsonSub.keys?.p256dh && jsonSub.keys?.auth) {
+        await ApiClient.request("/push/subscribe", {
+          method: "POST",
+          body: JSON.stringify({
+            endpoint: jsonSub.endpoint,
+            keys: { p256dh: jsonSub.keys.p256dh, auth: jsonSub.keys.auth },
+          }),
+        });
+      }
+    } catch {
+      // Ignore push subscription errors on unsupported environments
+    }
+  }, []);
+
+  const unsubscribeWebPush = useCallback(async () => {
+    if (typeof window === "undefined" || !("serviceWorker" in navigator) || !("PushManager" in window)) {
+      return;
+    }
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.getSubscription();
+      if (sub) {
+        const endpoint = sub.endpoint;
+        await sub.unsubscribe();
+        await ApiClient.request("/push/unsubscribe", {
+          method: "POST",
+          body: JSON.stringify({ endpoint }),
+        });
+      }
+    } catch {
+      // Ignore
+    }
+  }, []);
+
   useEffect(() => {
     if (typeof window === "undefined") return;
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
     if (!("Notification" in window)) {
       setBrowserPerm("unsupported");
       return;
     }
     setBrowserPerm(window.Notification.permission);
     const storedEnabled = localStorage.getItem("void_desktop_notif_enabled");
-    if (storedEnabled === "true" && window.Notification.permission === "granted") {
+    if (window.Notification.permission === "granted" && storedEnabled !== "false") {
       setDesktopNotifEnabled(true);
+      if (storedEnabled === null) {
+        localStorage.setItem("void_desktop_notif_enabled", "true");
+      }
     }
     const promptHandled = localStorage.getItem("void_notif_prompt_handled") === "true";
     if (!promptHandled && window.Notification.permission === "default") {
       setShowNotifPrompt(true);
     }
   }, []);
+
+  useEffect(() => {
+    if (user && desktopNotifEnabled) {
+      subscribeWebPush();
+    }
+  }, [user, desktopNotifEnabled, subscribeWebPush]);
 
   const handleAllowNotifications = async () => {
     if (typeof window === "undefined" || !("Notification" in window)) return;
@@ -85,6 +157,9 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
       const granted = perm === "granted";
       setDesktopNotifEnabled(granted);
       localStorage.setItem("void_desktop_notif_enabled", String(granted));
+      if (granted) {
+        await subscribeWebPush();
+      }
     } catch {
       setDesktopNotifEnabled(false);
     }
@@ -104,11 +179,13 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
     if (desktopNotifEnabled) {
       setDesktopNotifEnabled(false);
       localStorage.setItem("void_desktop_notif_enabled", "false");
+      await unsubscribeWebPush();
       return;
     }
     if (window.Notification.permission === "granted") {
       setDesktopNotifEnabled(true);
       localStorage.setItem("void_desktop_notif_enabled", "true");
+      await subscribeWebPush();
       return;
     }
     if (window.Notification.permission === "default") {
@@ -176,13 +253,35 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
           "Notification" in window &&
           window.Notification.permission === "granted"
         ) {
-          newlyArrived.slice(0, 3).forEach((n) => {
+          newlyArrived.slice(0, 3).forEach(async (n) => {
+            const targetUrl =
+              n.resource_type === "competition" && n.resource_id
+                ? `/dashboard/competitions/${n.resource_id}`
+                : n.resource_type === "project" && n.resource_id
+                ? `/dashboard/projects/${n.resource_id}`
+                : n.resource_type === "chat" && n.resource_id
+                ? `/dashboard/chat?thread=${n.resource_id}`
+                : "/dashboard/calendar";
+            const opts = {
+              body: n.body || "New update in VOID",
+              icon: "/icon.svg",
+              badge: "/icon.svg",
+              tag: n.id,
+              data: { url: targetUrl },
+            };
             try {
-              const osNotif = new window.Notification(n.title, {
-                body: n.body || "New update in VOID",
-                icon: "/icon.svg",
-                tag: n.id,
-              });
+              if ("serviceWorker" in navigator) {
+                const reg = await navigator.serviceWorker.ready;
+                if (reg && "showNotification" in reg) {
+                  await reg.showNotification(n.title, opts);
+                  return;
+                }
+              }
+            } catch {
+              // Fallback to Window Notification
+            }
+            try {
+              const osNotif = new window.Notification(n.title, opts);
               osNotif.onclick = () => {
                 window.focus();
                 navigateForNotification(n);
@@ -427,17 +526,31 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                       </span>
                     </div>
                     {browserPerm !== "denied" && browserPerm !== "unsupported" && (
-                      <button
-                        type="button"
-                        onClick={toggleDesktopNotifications}
-                        className={`px-2 py-0.5 rounded text-[10px] font-mono border transition-colors ${
-                          desktopNotifEnabled
-                            ? "bg-white text-[#080809] border-white font-medium"
-                            : "bg-surface-secondary text-text-muted border-border-primary hover:text-text-primary"
-                        }`}
-                      >
-                        {desktopNotifEnabled ? "On" : "Off"}
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        {desktopNotifEnabled && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await subscribeWebPush();
+                              await ApiClient.request("/push/test", { method: "POST" });
+                            }}
+                            className="px-2 py-0.5 rounded text-[10px] font-mono border border-border-primary bg-surface-secondary text-text-secondary hover:text-text-primary"
+                          >
+                            Test
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={toggleDesktopNotifications}
+                          className={`px-2 py-0.5 rounded text-[10px] font-mono border transition-colors ${
+                            desktopNotifEnabled
+                              ? "bg-white text-[#080809] border-white font-medium"
+                              : "bg-surface-secondary text-text-muted border-border-primary hover:text-text-primary"
+                          }`}
+                        >
+                          {desktopNotifEnabled ? "On" : "Off"}
+                        </button>
+                      </div>
                     )}
                   </div>
                 </div>

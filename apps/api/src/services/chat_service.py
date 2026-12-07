@@ -24,6 +24,7 @@ from src.models.user import User
 from src.models.workspace import WorkspaceMembership
 from src.schemas.chat import ChatAttachmentUploadRequest, SendMessageRequest
 from src.services.authorization_service import AuthorizationService
+from src.services.push_service import PushService
 
 logger = logging.getLogger(__name__)
 
@@ -555,6 +556,24 @@ class ChatService:
                     )
                 )
             await self.db.flush()
+
+            push_svc = PushService(self.db)
+            for rec in recipients:
+                if rec.is_muted or rec.user_id in users_who_muted_sender:
+                    continue
+                is_mentioned = str(rec.user_id) in mention_set
+                title = (
+                    f"{sender_name} tagged you in {th.title or 'Direct Message'}"
+                    if is_mentioned
+                    else f"{sender_name} · {th.title or 'Direct Message'}"
+                )
+                await push_svc.send_push_to_user(
+                    user_id=rec.user_id,
+                    title=title[:120],
+                    body=preview,
+                    url=f"/dashboard/chat?thread={th.id}",
+                    tag=f"chat-{th.id}",
+                )
 
         return {
             "id": str(msg.id),

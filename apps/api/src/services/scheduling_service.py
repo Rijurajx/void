@@ -8,6 +8,7 @@ from src.core.security import hash_token_sha256
 from src.models.access_grant import ResourceAccessGrant
 from src.models.competition import Competition, CompetitionRound
 from src.models.scheduling import CalendarEvent, Notification, Reminder, ScheduledJob
+from src.services.push_service import PushService
 from src.models.task import Task, TaskAssignee
 from src.models.user import User
 from src.schemas.scheduling import ConflictWarning, ProjectedCalendarItem
@@ -561,6 +562,20 @@ class SchedulingService:
                             )
                             db.add(notif)
                             reminder.status = "sent"
+                            push_url = (
+                                f"/dashboard/competitions/{reminder.resource_id}"
+                                if reminder.resource_type == "competition" and reminder.resource_id
+                                else f"/dashboard/projects/{reminder.resource_id}"
+                                if reminder.resource_type == "project" and reminder.resource_id
+                                else "/dashboard/calendar"
+                            )
+                            await PushService(db).send_push_to_user(
+                                user_id=reminder.user_id,
+                                title=reminder.title,
+                                body=f"Scheduled reminder ({reminder.resource_type})",
+                                url=push_url,
+                                tag=f"reminder-{reminder.id}",
+                            )
                 job.status = "completed"
                 job.locked_until = None
                 processed += 1
