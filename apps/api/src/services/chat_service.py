@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Set, Tuple
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.database import engine
@@ -575,6 +575,28 @@ class ChatService:
         part.is_muted = is_muted
         await self.db.flush()
         return {"thread_id": str(thread_id), "is_muted": is_muted}
+
+    async def clear_thread_messages(self, user: User, thread_id: uuid.UUID) -> Dict[str, Any]:
+        await ensure_chat_tables()
+        th, _part = await self._require_thread_participant(user, thread_id)
+        await self.db.execute(
+            update(ChatMessage)
+            .where(ChatMessage.thread_id == thread_id, ChatMessage.is_deleted.is_(False))
+            .values(is_deleted=True)
+        )
+        th.last_message_at = None
+        await self.db.flush()
+        return {"cleared": True, "thread_id": str(thread_id)}
+
+    async def delete_thread(self, user: User, thread_id: uuid.UUID) -> Dict[str, Any]:
+        await ensure_chat_tables()
+        th, part = await self._require_thread_participant(user, thread_id)
+        if th.thread_type == "dm" or part.role == "admin" or th.created_by == user.id:
+            await self.db.delete(th)
+        else:
+            await self.db.delete(part)
+        await self.db.flush()
+        return {"deleted": True, "thread_id": str(thread_id)}
 
     async def mute_user(
         self,

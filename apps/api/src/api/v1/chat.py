@@ -180,6 +180,28 @@ async def mute_thread(
     return ResponseEnvelope(data=data)
 
 
+@router.post("/threads/{thread_id}/clear", response_model=ResponseEnvelope[dict])
+async def clear_thread(
+    thread_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    svc = ChatService(db)
+    data = await svc.clear_thread_messages(current_user, thread_id)
+    return ResponseEnvelope(data=data)
+
+
+@router.delete("/threads/{thread_id}", response_model=ResponseEnvelope[dict])
+async def delete_thread(
+    thread_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    svc = ChatService(db)
+    data = await svc.delete_thread(current_user, thread_id)
+    return ResponseEnvelope(data=data)
+
+
 @router.post("/mutes/user", response_model=ResponseEnvelope[dict])
 async def mute_user(
     payload: MuteUserRequest,

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -13,6 +13,7 @@ import {
   Users,
   Search,
   Bell,
+  BellOff,
   PanelLeftClose,
   PanelLeft,
   ChevronDown,
@@ -25,6 +26,8 @@ import {
   Compass,
   Activity,
   MessageSquare,
+  Trash2,
+  X,
 } from "lucide-react";
 import { WorkspaceProvider, useWorkspace } from "@/components/providers/workspace-provider";
 import { CommandSearchModal } from "@/components/search/command-search-modal";
@@ -49,6 +52,71 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   const [searchOpen, setSearchOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [desktopNotifEnabled, setDesktopNotifEnabled] = useState(false);
+  const [showNotifPrompt, setShowNotifPrompt] = useState(false);
+  const [browserPerm, setBrowserPerm] = useState<NotificationPermission | "unsupported">("default");
+  const seenNotifIdsRef = useRef<Set<string>>(new Set());
+  const initialNotifLoadDoneRef = useRef(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (!("Notification" in window)) {
+      setBrowserPerm("unsupported");
+      return;
+    }
+    setBrowserPerm(window.Notification.permission);
+    const storedEnabled = localStorage.getItem("void_desktop_notif_enabled");
+    if (storedEnabled === "true" && window.Notification.permission === "granted") {
+      setDesktopNotifEnabled(true);
+    }
+    const promptHandled = localStorage.getItem("void_notif_prompt_handled") === "true";
+    if (!promptHandled && window.Notification.permission === "default") {
+      setShowNotifPrompt(true);
+    }
+  }, []);
+
+  const handleAllowNotifications = async () => {
+    if (typeof window === "undefined" || !("Notification" in window)) return;
+    localStorage.setItem("void_notif_prompt_handled", "true");
+    setShowNotifPrompt(false);
+    try {
+      const perm = await window.Notification.requestPermission();
+      setBrowserPerm(perm);
+      const granted = perm === "granted";
+      setDesktopNotifEnabled(granted);
+      localStorage.setItem("void_desktop_notif_enabled", String(granted));
+    } catch {
+      setDesktopNotifEnabled(false);
+    }
+  };
+
+  const handleDenyNotifications = () => {
+    if (typeof window !== "undefined") {
+      localStorage.setItem("void_notif_prompt_handled", "true");
+      localStorage.setItem("void_desktop_notif_enabled", "false");
+    }
+    setDesktopNotifEnabled(false);
+    setShowNotifPrompt(false);
+  };
+
+  const toggleDesktopNotifications = async () => {
+    if (typeof window === "undefined" || !("Notification" in window)) return;
+    if (desktopNotifEnabled) {
+      setDesktopNotifEnabled(false);
+      localStorage.setItem("void_desktop_notif_enabled", "false");
+      return;
+    }
+    if (window.Notification.permission === "granted") {
+      setDesktopNotifEnabled(true);
+      localStorage.setItem("void_desktop_notif_enabled", "true");
+      return;
+    }
+    if (window.Notification.permission === "default") {
+      await handleAllowNotifications();
+    } else {
+      setBrowserPerm(window.Notification.permission);
+    }
+  };
 
   useEffect(() => {
     if (typeof window !== "undefined" && window.innerWidth < 768) {
@@ -73,19 +141,67 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  const navigateForNotification = useCallback(
+    (notif: NotificationItem) => {
+      if (notif.resource_type === "competition" && notif.resource_id) {
+        router.push(`/dashboard/competitions/${notif.resource_id}`);
+      } else if (notif.resource_type === "project" && notif.resource_id) {
+        router.push(`/dashboard/projects/${notif.resource_id}`);
+      } else if (notif.resource_type === "chat" && notif.resource_id) {
+        router.push(`/dashboard/chat?thread=${notif.resource_id}`);
+      } else {
+        router.push("/dashboard/calendar");
+      }
+    },
+    [router]
+  );
+
   const loadNotifications = useCallback(async () => {
     if (!user) return;
     const qs = activeWorkspace ? `?workspace_id=${activeWorkspace.id}` : "";
     const res = await ApiClient.request<NotificationItem[]>(`/notifications${qs}`);
     if (res.success && res.data) {
-      setNotifications(res.data);
+      const items = res.data;
+      if (!initialNotifLoadDoneRef.current) {
+        items.forEach((n) => seenNotifIdsRef.current.add(n.id));
+        initialNotifLoadDoneRef.current = true;
+      } else {
+        const newlyArrived = items.filter(
+          (n) => !n.is_read && !seenNotifIdsRef.current.has(n.id)
+        );
+        items.forEach((n) => seenNotifIdsRef.current.add(n.id));
+        if (
+          desktopNotifEnabled &&
+          typeof window !== "undefined" &&
+          "Notification" in window &&
+          window.Notification.permission === "granted"
+        ) {
+          newlyArrived.slice(0, 3).forEach((n) => {
+            try {
+              const osNotif = new window.Notification(n.title, {
+                body: n.body || "New update in VOID",
+                icon: "/icon.svg",
+                tag: n.id,
+              });
+              osNotif.onclick = () => {
+                window.focus();
+                navigateForNotification(n);
+                osNotif.close();
+              };
+            } catch {
+              // Ignore OS notification errors
+            }
+          });
+        }
+      }
+      setNotifications(items);
     }
-  }, [user, activeWorkspace]);
+  }, [user, activeWorkspace, desktopNotifEnabled, navigateForNotification]);
 
   useEffect(() => {
     loadNotifications();
     if (!user) return;
-    const timer = setInterval(loadNotifications, 30000);
+    const timer = setInterval(loadNotifications, 12000);
     return () => clearInterval(timer);
   }, [loadNotifications, user]);
 
@@ -101,22 +217,16 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
 
   const unreadCount = notifications.filter((n) => !n.is_read).length;
 
-  const markNotificationRead = async (notif: NotificationItem) => {
+  const markNotificationRead = async (notif: NotificationItem, navigate = true) => {
     if (!notif.is_read) {
       await ApiClient.request(`/notifications/${notif.id}/read`, { method: "POST" });
       setNotifications((prev) =>
         prev.map((n) => (n.id === notif.id ? { ...n, is_read: true } : n))
       );
     }
-    setNotifOpen(false);
-    if (notif.resource_type === "competition" && notif.resource_id) {
-      router.push(`/dashboard/competitions/${notif.resource_id}`);
-    } else if (notif.resource_type === "project" && notif.resource_id) {
-      router.push(`/dashboard/projects/${notif.resource_id}`);
-    } else if (notif.resource_type === "chat" && notif.resource_id) {
-      router.push(`/dashboard/chat?thread=${notif.resource_id}`);
-    } else {
-      router.push("/dashboard/calendar");
+    if (navigate) {
+      setNotifOpen(false);
+      navigateForNotification(notif);
     }
   };
 
@@ -125,6 +235,14 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
     const res = await ApiClient.request(`/notifications/read-all${qs}`, { method: "POST" });
     if (res.success) {
       setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+    }
+  };
+
+  const clearAllNotifications = async () => {
+    const qs = activeWorkspace ? `?workspace_id=${activeWorkspace.id}` : "";
+    const res = await ApiClient.request(`/notifications${qs}`, { method: "DELETE" });
+    if (res.success) {
+      setNotifications([]);
     }
   };
 
@@ -263,48 +381,108 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
               )}
             </button>
             {notifOpen && (
-              <div className="absolute right-0 mt-1.5 w-80 rounded-[8px] border border-border-primary bg-surface-elevated shadow-elevation-modal py-2 z-50">
-                <div className="px-3 pb-1.5 border-b border-border-subtle flex items-center justify-between">
-                  <span className="text-[11px] font-mono uppercase tracking-wider text-text-muted">
-                    Notifications {unreadCount > 0 ? `(${unreadCount})` : ""}
-                  </span>
-                  {unreadCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={markAllRead}
-                      className="text-[11px] font-mono text-text-secondary hover:text-text-primary"
-                    >
-                      Mark all read
-                    </button>
-                  )}
+              <div className="absolute right-0 mt-1.5 w-80 sm:w-96 rounded-[8px] border border-border-primary bg-surface-elevated shadow-elevation-modal py-2 z-50">
+                <div className="px-3 pb-2 border-b border-border-subtle space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-mono uppercase tracking-wider text-text-muted">
+                      Notifications {unreadCount > 0 ? `(${unreadCount})` : ""}
+                    </span>
+                    <div className="flex items-center gap-2.5">
+                      {unreadCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={markAllRead}
+                          className="text-[11px] font-mono text-text-secondary hover:text-text-primary"
+                        >
+                          Mark all read
+                        </button>
+                      )}
+                      {notifications.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={clearAllNotifications}
+                          className="text-[11px] font-mono text-text-muted hover:text-semantic-danger flex items-center gap-1"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>Clear all</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Desktop Notifications On/Off Toggle */}
+                  <div className="flex items-center justify-between px-2 py-1.5 rounded-[5px] bg-surface-primary border border-border-subtle">
+                    <div className="flex items-center gap-1.5 text-[11px] text-text-secondary">
+                      {desktopNotifEnabled ? (
+                        <Bell className="w-3 h-3 text-semantic-success" />
+                      ) : (
+                        <BellOff className="w-3 h-3 text-text-muted" />
+                      )}
+                      <span>
+                        {browserPerm === "denied"
+                          ? "Blocked in browser settings"
+                          : browserPerm === "unsupported"
+                          ? "Browser alerts unsupported"
+                          : "Desktop & Chat Alerts"}
+                      </span>
+                    </div>
+                    {browserPerm !== "denied" && browserPerm !== "unsupported" && (
+                      <button
+                        type="button"
+                        onClick={toggleDesktopNotifications}
+                        className={`px-2 py-0.5 rounded text-[10px] font-mono border transition-colors ${
+                          desktopNotifEnabled
+                            ? "bg-white text-[#080809] border-white font-medium"
+                            : "bg-surface-secondary text-text-muted border-border-primary hover:text-text-primary"
+                        }`}
+                      >
+                        {desktopNotifEnabled ? "On" : "Off"}
+                      </button>
+                    )}
+                  </div>
                 </div>
+
                 <div className="max-h-72 overflow-y-auto divide-y divide-border-subtle">
                   {notifications.length === 0 ? (
                     <div className="px-3 py-5 text-center text-xs text-text-muted font-mono">
                       No notifications yet.
                     </div>
                   ) : (
-                    notifications.slice(0, 10).map((n) => (
-                      <button
+                    notifications.slice(0, 20).map((n) => (
+                      <div
                         key={n.id}
-                        type="button"
-                        onClick={() => markNotificationRead(n)}
-                        className="w-full px-3 py-2 text-left hover:bg-surface-hover transition-colors flex items-start gap-2"
+                        className="w-full px-3 py-2 hover:bg-surface-hover transition-colors flex items-start gap-2"
                       >
-                        <span
-                          className={`mt-1.5 w-1.5 h-1.5 rounded-full flex-shrink-0 ${
-                            n.is_read ? "bg-transparent" : "bg-text-primary"
-                          }`}
-                        />
-                        <div className="min-w-0">
-                          <div className="text-xs font-medium text-text-primary truncate">
-                            {n.title}
+                        <button
+                          type="button"
+                          onClick={() => markNotificationRead(n, true)}
+                          className="flex-1 min-w-0 text-left flex items-start gap-2"
+                        >
+                          <span
+                            className={`mt-1.5 w-1.5 h-1.5 rounded-full flex-shrink-0 ${
+                              n.is_read ? "bg-transparent" : "bg-text-primary"
+                            }`}
+                          />
+                          <div className="min-w-0">
+                            <div className="text-xs font-medium text-text-primary truncate">
+                              {n.title}
+                            </div>
+                            <div className="text-[11px] text-text-muted line-clamp-2 mt-0.5">
+                              {n.body}
+                            </div>
                           </div>
-                          <div className="text-[11px] text-text-muted line-clamp-2 mt-0.5">
-                            {n.body}
-                          </div>
-                        </div>
-                      </button>
+                        </button>
+                        {!n.is_read && (
+                          <button
+                            type="button"
+                            onClick={() => markNotificationRead(n, false)}
+                            title="Mark as read"
+                            className="p-1 rounded text-text-muted hover:text-text-primary flex-shrink-0"
+                          >
+                            <Check className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
                     ))
                   )}
                 </div>
@@ -445,6 +623,45 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
         workspaceId={activeWorkspace?.id}
         workspaceName={activeWorkspace?.name}
       />
+
+      {/* First-Time Desktop Notification Permission Prompt */}
+      {showNotifPrompt && (
+        <div className="fixed bottom-4 right-4 z-50 w-[calc(100vw-2rem)] max-w-sm rounded-[10px] border border-border-strong bg-surface-elevated p-4 shadow-2xl space-y-3">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-medium text-text-primary">
+              <Bell className="w-4 h-4 text-text-secondary flex-shrink-0" />
+              <span>Enable VOID Desktop Alerts?</span>
+            </div>
+            <button
+              type="button"
+              onClick={handleDenyNotifications}
+              className="text-text-muted hover:text-text-primary"
+              aria-label="Dismiss notification prompt"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <p className="text-[11px] text-text-secondary leading-relaxed">
+            Get instant alerts for hackathon deadlines, schedule reminders, and workspace chat messages &amp; @mentions. You can change this anytime from the top-bar Bell icon.
+          </p>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={handleDenyNotifications}
+              className="px-3 py-1.5 rounded-[6px] border border-border-primary text-xs text-text-secondary hover:text-text-primary"
+            >
+              Deny
+            </button>
+            <button
+              type="button"
+              onClick={handleAllowNotifications}
+              className="px-3 py-1.5 rounded-[6px] bg-white text-[#080809] hover:bg-zinc-200 text-xs font-medium"
+            >
+              Allow
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

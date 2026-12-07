@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select, update
+from sqlalchemy import select, update, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps import get_authorization_service, get_current_user
@@ -264,3 +264,18 @@ async def mark_all_notifications_read(
     await db.execute(stmt)
     await db.commit()
     return ResponseEnvelope(data={"ok": True})
+
+
+@router.delete("/notifications", response_model=ResponseEnvelope[dict])
+async def clear_all_notifications(
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    workspace_id: Annotated[Optional[uuid.UUID], Query()] = None,
+):
+    """Delete all notifications for the current user (optionally scoped to a workspace)."""
+    stmt = delete(Notification).where(Notification.user_id == current_user.id)
+    if workspace_id:
+        stmt = stmt.where(Notification.workspace_id == workspace_id)
+    await db.execute(stmt)
+    await db.commit()
+    return ResponseEnvelope(data={"cleared": True})
