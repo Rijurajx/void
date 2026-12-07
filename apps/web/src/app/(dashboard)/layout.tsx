@@ -352,17 +352,9 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                     <Calendar className="w-4 h-4 text-text-muted" />
                     <span>Calendar & Deadlines</span>
                   </Link>
-                  <Link href="/dashboard/discover" className={navItemClass("/dashboard/discover")}>
-                    <Compass className="w-4 h-4 text-text-muted" />
-                    <span>Discover</span>
-                  </Link>
                   <Link href="/dashboard/ai" className={navItemClass("/dashboard/ai")}>
                     <Bot className="w-4 h-4 text-text-muted" />
                     <span>Void Agent</span>
-                  </Link>
-                  <Link href="/dashboard/ai-usage" className={navItemClass("/dashboard/ai-usage")}>
-                    <Activity className="w-4 h-4 text-text-muted" />
-                    <span>AI Usage & Quotas</span>
                   </Link>
                   <Link href="/dashboard/profile" className={navItemClass("/dashboard/profile")}>
                     <UserCircle className="w-4 h-4 text-text-muted" />
@@ -388,6 +380,14 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                   <Link href="/dashboard/researches" className={navItemClass("/dashboard/researches")}>
                     <BookOpen className="w-4 h-4 text-text-muted" />
                     <span>Researches</span>
+                  </Link>
+                  <Link href="/dashboard/discover" className={navItemClass("/dashboard/discover")}>
+                    <Compass className="w-4 h-4 text-text-muted" />
+                    <span>Discover</span>
+                  </Link>
+                  <Link href="/dashboard/ai-usage" className={navItemClass("/dashboard/ai-usage")}>
+                    <Activity className="w-4 h-4 text-text-muted" />
+                    <span>AI Usage & Quotas</span>
                   </Link>
                 </div>
               </div>
