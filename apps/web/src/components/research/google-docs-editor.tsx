@@ -1,32 +1,59 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { Editor, EditorContent, useEditor } from "@tiptap/react";
+import StarterKit from "@tiptap/starter-kit";
+import UnderlineExtension from "@tiptap/extension-underline";
+import TextAlign from "@tiptap/extension-text-align";
+import { Table as TiptapTable } from "@tiptap/extension-table";
+import TableRow from "@tiptap/extension-table-row";
+import TableHeader from "@tiptap/extension-table-header";
+import TableCell from "@tiptap/extension-table-cell";
+import TaskList from "@tiptap/extension-task-list";
+import TaskItem from "@tiptap/extension-task-item";
+import LinkExtension from "@tiptap/extension-link";
+import ImageExtension from "@tiptap/extension-image";
+import Placeholder from "@tiptap/extension-placeholder";
 import {
   AlignCenter,
   AlignLeft,
   AlignRight,
   Bold,
+  Check,
   Code,
+  Columns3,
+  Copy,
+  Download,
   FilePlus2,
+  Image as ImageIcon,
   Italic,
   Link2,
   List,
+  ListChecks,
   ListOrdered,
   Minus,
   Quote,
   Redo2,
+  Rows3,
   Strikethrough,
   Table,
   Trash2,
   Underline,
   Undo2,
 } from "lucide-react";
-import { looksLikeMarkdown, markdownToHtml } from "@/lib/markdown-to-html";
+import {
+  htmlToMarkdown,
+  looksLikeMarkdown,
+  markdownToHtml,
+  sanitizeHtml,
+} from "@/lib/markdown-to-html";
+import { enhanceMarkdownContainer } from "@/lib/render-rich-markdown";
 
 export interface DocPage {
   id: string;
   title?: string;
   html: string;
+  markdown?: string;
 }
 
 interface GoogleDocsEditorProps {
@@ -35,6 +62,66 @@ interface GoogleDocsEditorProps {
   fullWidth?: boolean;
   onChange?: (pages: DocPage[]) => void;
 }
+
+const VoidTableCell = TableCell.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      textAlign: {
+        default: null,
+        parseHTML: (element) =>
+          element.style.textAlign || element.getAttribute("align") || null,
+        renderHTML: (attributes) => {
+          if (!attributes.textAlign) return {};
+          return { style: `text-align:${attributes.textAlign}` };
+        },
+      },
+    };
+  },
+});
+
+const VoidTableHeader = TableHeader.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      textAlign: {
+        default: null,
+        parseHTML: (element) =>
+          element.style.textAlign || element.getAttribute("align") || null,
+        renderHTML: (attributes) => {
+          if (!attributes.textAlign) return {};
+          return { style: `text-align:${attributes.textAlign}` };
+        },
+      },
+    };
+  },
+});
+
+const VoidTaskList = TaskList.extend({
+  parseHTML() {
+    return [
+      { tag: 'ul[data-type="taskList"]', priority: 51 },
+      { tag: "ul.contains-task-list", priority: 50 },
+    ];
+  },
+});
+
+const VoidTaskItem = TaskItem.extend({
+  parseHTML() {
+    return [
+      { tag: 'li[data-type="taskItem"]', priority: 51 },
+      {
+        tag: "li.task-list-item",
+        priority: 50,
+        getAttrs: (node) => {
+          const el = node as HTMLElement;
+          const cb = el.querySelector('input[type="checkbox"]') as HTMLInputElement | null;
+          return { checked: Boolean(cb?.checked || cb?.hasAttribute("checked")) };
+        },
+      },
+    ];
+  },
+});
 
 function stripHtmlText(html: string): string {
   if (!html) return "";
@@ -45,13 +132,130 @@ function stripHtmlText(html: string): string {
     .trim();
 }
 
+function TiptapPageEditor({
+  page,
+  onFocusEditor,
+  onUpdateHtml,
+}: {
+  page: DocPage;
+  onFocusEditor: (editor: Editor) => void;
+  onUpdateHtml: (html: string) => void;
+}) {
+  const onUpdateRef = useRef(onUpdateHtml);
+  onUpdateRef.current = onUpdateHtml;
+  const onFocusRef = useRef(onFocusEditor);
+  onFocusRef.current = onFocusEditor;
+
+  const editor = useEditor({
+    immediatelyRender: false,
+    extensions: [
+      StarterKit.configure({
+        heading: { levels: [1, 2, 3, 4, 5, 6] },
+      }),
+      UnderlineExtension,
+      TextAlign.configure({ types: ["heading", "paragraph"] }),
+      TiptapTable.configure({ resizable: false }),
+      TableRow,
+      VoidTableHeader,
+      VoidTableCell,
+      VoidTaskList,
+      VoidTaskItem.configure({ nested: true }),
+      LinkExtension.configure({
+        openOnClick: false,
+        HTMLAttributes: { target: "_blank", rel: "noopener noreferrer" },
+      }),
+      ImageExtension,
+      Placeholder.configure({
+        placeholder:
+          "Start writing or paste Markdown here — headings, GFM tables, task lists, code, math, and links auto-format...",
+      }),
+    ],
+    content: sanitizeHtml(page.html || "<p></p>"),
+    editorProps: {
+      attributes: {
+        class:
+          "void-doc-canvas min-h-[540px] sm:min-h-[820px] px-6 py-8 sm:px-14 sm:py-12 outline-none text-[15px] leading-[1.75] text-text-primary selection:bg-white/20",
+      },
+      handlePaste: (view, event) => {
+        const plain = event.clipboardData?.getData("text/plain") || "";
+        const htmlData = event.clipboardData?.getData("text/html") || "";
+        if (plain && (looksLikeMarkdown(plain) || !htmlData)) {
+          event.preventDefault();
+          const parsedHtml = looksLikeMarkdown(plain)
+            ? markdownToHtml(plain)
+            : plain
+                .split(/\r?\n\r?\n/)
+                .map(
+                  (p) =>
+                    `<p>${p
+                      .replace(/&/g, "&amp;")
+                      .replace(/</g, "&lt;")
+                      .replace(/>/g, "&gt;")
+                      .replace(/\r?\n/g, "<br />")}</p>`
+                )
+                .join("");
+          if (editor) {
+            editor.commands.insertContent(parsedHtml);
+          } else {
+            view.dispatch(view.state.tr.insertText(plain));
+          }
+          return true;
+        }
+        return false;
+      },
+    },
+    onFocus: ({ editor: ed }) => {
+      onFocusRef.current(ed);
+    },
+    onUpdate: ({ editor: ed }) => {
+      onUpdateRef.current(ed.getHTML());
+    },
+  });
+
+  // Sync external updates (e.g. initial load / reload) when editor is not focused
+  useEffect(() => {
+    if (!editor || editor.isFocused) return;
+    const sanitized = sanitizeHtml(page.html || "<p></p>");
+    if (editor.getHTML() !== sanitized) {
+      editor.commands.setContent(sanitized, { emitUpdate: false });
+    }
+  }, [editor, page.html]);
+
+  return <EditorContent editor={editor} />;
+}
+
+function ReadOnlyPageCanvas({
+  html,
+  fullWidth,
+}: {
+  html: string;
+  fullWidth?: boolean;
+}) {
+  const viewRef = useRef<HTMLDivElement>(null);
+  const safeHtml = sanitizeHtml(html || "<p></p>");
+
+  useEffect(() => {
+    enhanceMarkdownContainer(viewRef.current);
+  }, [safeHtml]);
+
+  return (
+    <div
+      ref={viewRef}
+      className={`void-doc-canvas min-h-[360px] sm:min-h-[680px] ${
+        fullWidth ? "px-4 py-5 sm:px-10 sm:py-9" : "px-6 py-8 sm:px-14 sm:py-12"
+      } text-[15px] leading-[1.75] text-text-primary`}
+      dangerouslySetInnerHTML={{ __html: safeHtml }}
+    />
+  );
+}
+
 function EditablePageCanvas({
   page,
   pageIndex,
   totalPages,
   editable,
   fullWidth,
-  onFocusPage,
+  onFocusEditor,
   onUpdateHtml,
   onDeletePage,
 }: {
@@ -60,87 +264,10 @@ function EditablePageCanvas({
   totalPages: number;
   editable: boolean;
   fullWidth?: boolean;
-  onFocusPage: () => void;
+  onFocusEditor: (editor: Editor) => void;
   onUpdateHtml: (html: string) => void;
   onDeletePage: () => void;
 }) {
-  const editorRef = useRef<HTMLDivElement>(null);
-
-  // Sync external page html updates (and when toggling View -> Edit) without resetting cursor while typing
-  useEffect(() => {
-    if (!editable) return;
-    const el = editorRef.current;
-    if (!el) return;
-    if (document.activeElement !== el && el.innerHTML !== page.html) {
-      el.innerHTML = page.html || "<p></p>";
-    }
-  }, [page.html, editable]);
-
-  const handlePaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
-    if (!editable) return;
-    const plain = e.clipboardData.getData("text/plain");
-    const htmlData = e.clipboardData.getData("text/html");
-
-    // If plain text contains markdown (or no HTML), always auto-parse markdown -> rich HTML
-    if (plain && (looksLikeMarkdown(plain) || !htmlData)) {
-      e.preventDefault();
-      const parsedHtml = looksLikeMarkdown(plain)
-        ? markdownToHtml(plain)
-        : plain
-            .split(/\r?\n\r?\n/)
-            .map((p) => `<p>${p.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\r?\n/g, "<br />")}</p>`)
-            .join("");
-      document.execCommand("insertHTML", false, parsedHtml);
-      if (editorRef.current) {
-        onUpdateHtml(editorRef.current.innerHTML);
-      }
-    }
-  };
-
-  const handleInput = () => {
-    const el = editorRef.current;
-    if (!el || !editable) return;
-
-    // Live Google Docs-style markdown shortcuts on space/newline
-    const sel = window.getSelection();
-    if (sel && sel.rangeCount > 0 && sel.isCollapsed) {
-      const node = sel.anchorNode;
-      if (node && node.nodeType === Node.TEXT_NODE) {
-        const text = node.textContent || "";
-        const shortcuts: Array<{ re: RegExp; cmd: string; val?: string }> = [
-          { re: /^###\u00A0|^\s*###\s$/, cmd: "formatBlock", val: "H3" },
-          { re: /^##\u00A0|^\s*##\s$/, cmd: "formatBlock", val: "H2" },
-          { re: /^#\u00A0|^\s*#\s$/, cmd: "formatBlock", val: "H1" },
-          { re: /^>\u00A0|^\s*>\s$/, cmd: "formatBlock", val: "BLOCKQUOTE" },
-          { re: /^[-*]\u00A0|^\s*[-*]\s$/, cmd: "insertUnorderedList" },
-          { re: /^1\.\u00A0|^\s*1\.\s$/, cmd: "insertOrderedList" },
-        ];
-        for (const sc of shortcuts) {
-          if (sc.re.test(text)) {
-            node.textContent = "";
-            document.execCommand(sc.cmd, false, sc.val);
-            break;
-          }
-        }
-        if (/^---$/.test(text.trim())) {
-          node.textContent = "";
-          document.execCommand("insertHTML", false, "<hr /><p><br /></p>");
-        }
-      }
-    }
-
-    onUpdateHtml(el.innerHTML);
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (!editable) return;
-    if (e.key === "Tab") {
-      e.preventDefault();
-      document.execCommand("insertHTML", false, "&nbsp;&nbsp;&nbsp;&nbsp;");
-      if (editorRef.current) onUpdateHtml(editorRef.current.innerHTML);
-    }
-  };
-
   return (
     <div
       className={`w-full ${
@@ -154,7 +281,7 @@ function EditablePageCanvas({
         } py-2.5 border-b border-border-subtle/70 bg-surface-secondary/20 flex items-center justify-between text-[11px] font-mono text-text-muted`}
       >
         <span>
-          Page {pageIndex + 1} of {totalPages}
+          {page.title ? `${page.title} · ` : ""}Page {pageIndex + 1} of {totalPages}
         </span>
         {editable && totalPages > 1 && (
           <button
@@ -171,72 +298,94 @@ function EditablePageCanvas({
 
       {/* Document Sheet */}
       {editable ? (
-        <div
-          ref={editorRef}
-          contentEditable
-          suppressContentEditableWarning
-          onFocus={onFocusPage}
-          onPaste={handlePaste}
-          onInput={handleInput}
-          onKeyDown={handleKeyDown}
-          data-placeholder="Start writing or paste Markdown here — headings, lists, code, tables, and links auto-format..."
-          className="void-doc-canvas min-h-[540px] sm:min-h-[820px] px-6 py-8 sm:px-14 sm:py-12 outline-none text-[15px] leading-[1.75] text-text-primary selection:bg-white/20"
+        <TiptapPageEditor
+          page={page}
+          onFocusEditor={onFocusEditor}
+          onUpdateHtml={onUpdateHtml}
         />
       ) : (
-        <div
-          className={`void-doc-canvas min-h-[360px] sm:min-h-[680px] ${
-            fullWidth ? "px-4 py-5 sm:px-10 sm:py-9" : "px-6 py-8 sm:px-14 sm:py-12"
-          } text-[15px] leading-[1.75] text-text-primary`}
-          dangerouslySetInnerHTML={{ __html: page.html || "<p></p>" }}
-        />
+        <ReadOnlyPageCanvas html={page.html} fullWidth={fullWidth} />
       )}
     </div>
   );
 }
 
-export function GoogleDocsEditor({ pages, editable, fullWidth = false, onChange }: GoogleDocsEditorProps) {
+export function GoogleDocsEditor({
+  pages,
+  editable,
+  fullWidth = false,
+  onChange,
+}: GoogleDocsEditorProps) {
   const [activePageIdx, setActivePageIdx] = useState(0);
-  const [blockType, setBlockType] = useState("P");
+  const [activeEditor, setActiveEditor] = useState<Editor | null>(null);
+  const [copiedMd, setCopiedMd] = useState(false);
 
-  const exec = (cmd: string, value?: string) => {
-    if (!editable) return;
-    document.execCommand(cmd, false, value);
+  const getBlockType = (): string => {
+    if (!activeEditor) return "P";
+    if (activeEditor.isActive("heading", { level: 1 })) return "H1";
+    if (activeEditor.isActive("heading", { level: 2 })) return "H2";
+    if (activeEditor.isActive("heading", { level: 3 })) return "H3";
+    if (activeEditor.isActive("heading", { level: 4 })) return "H4";
+    if (activeEditor.isActive("blockquote")) return "BLOCKQUOTE";
+    return "P";
   };
 
-  const insertInlineCode = () => {
-    if (!editable) return;
-    const sel = window.getSelection();
-    const selectedText = sel?.toString() || "code";
-    document.execCommand("insertHTML", false, `<code>${selectedText}</code>`);
-  };
-
-  const insertCodeBlock = () => {
-    if (!editable) return;
-    const sel = window.getSelection();
-    const selectedText = sel?.toString() || "// code";
-    document.execCommand("insertHTML", false, `<pre><code>${selectedText}</code></pre><p><br /></p>`);
-  };
-
-  const insertTable = () => {
-    if (!editable) return;
-    const html = `<table><thead><tr><th>Column 1</th><th>Column 2</th><th>Column 3</th></tr></thead><tbody><tr><td>Value</td><td>Value</td><td>Value</td></tr><tr><td>Value</td><td>Value</td><td>Value</td></tr></tbody></table><p><br /></p>`;
-    document.execCommand("insertHTML", false, html);
+  const setBlockType = (val: string) => {
+    if (!activeEditor) return;
+    const chain = activeEditor.chain().focus();
+    if (val === "P") chain.setParagraph().run();
+    else if (val === "H1") chain.setHeading({ level: 1 }).run();
+    else if (val === "H2") chain.setHeading({ level: 2 }).run();
+    else if (val === "H3") chain.setHeading({ level: 3 }).run();
+    else if (val === "H4") chain.setHeading({ level: 4 }).run();
+    else if (val === "BLOCKQUOTE") chain.toggleBlockquote().run();
   };
 
   const insertLink = () => {
-    if (!editable) return;
-    const url = window.prompt("Enter URL (https://...):");
-    if (!url) return;
-    const sel = window.getSelection();
-    if (sel && sel.toString().length > 0) {
-      document.execCommand("createLink", false, url);
-    } else {
-      document.execCommand(
-        "insertHTML",
-        false,
-        `<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`
-      );
+    if (!activeEditor) return;
+    const prevUrl = activeEditor.getAttributes("link").href || "";
+    const url = window.prompt("Enter URL (https://...):", prevUrl);
+    if (url === null) return;
+    if (url.trim() === "") {
+      activeEditor.chain().focus().extendMarkRange("link").unsetLink().run();
+      return;
     }
+    activeEditor.chain().focus().extendMarkRange("link").setLink({ href: url.trim() }).run();
+  };
+
+  const insertImage = () => {
+    if (!activeEditor) return;
+    const url = window.prompt("Enter Image URL (https://...):");
+    if (!url || !url.trim()) return;
+    activeEditor.chain().focus().setImage({ src: url.trim() }).run();
+  };
+
+  const exportMarkdownText = () =>
+    pages
+      .map((p, idx) => {
+        const md = htmlToMarkdown(p.html || "");
+        return pages.length > 1 ? `<!-- Page ${idx + 1}: ${p.title || `Page ${idx + 1}`} -->\n\n${md}` : md;
+      })
+      .join("\n\n---\n\n");
+
+  const copyMarkdown = async () => {
+    try {
+      await navigator.clipboard.writeText(exportMarkdownText());
+      setCopiedMd(true);
+      setTimeout(() => setCopiedMd(false), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
+  const downloadMarkdown = () => {
+    const blob = new Blob([exportMarkdownText()], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "research-document.md";
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const addPage = () => {
@@ -258,14 +407,18 @@ export function GoogleDocsEditor({ pages, editable, fullWidth = false, onChange 
     return acc + (txt ? txt.split(/\s+/).length : 0);
   }, 0);
 
+  const inTable = Boolean(activeEditor?.isActive("table"));
+
   return (
     <div className="space-y-4">
       {/* Shared Google Docs Canvas Typography Styles */}
       <style jsx global>{`
-        .void-doc-canvas:empty:before {
+        .void-doc-canvas .is-editor-empty:first-child::before {
           content: attr(data-placeholder);
+          float: left;
           color: #6b6b73;
           pointer-events: none;
+          height: 0;
         }
         .void-doc-canvas h1 {
           font-size: 1.85rem;
@@ -290,7 +443,9 @@ export function GoogleDocsEditor({ pages, editable, fullWidth = false, onChange 
           margin: 0.9rem 0 0.4rem;
           color: #e4e4e7;
         }
-        .void-doc-canvas h4 {
+        .void-doc-canvas h4,
+        .void-doc-canvas h5,
+        .void-doc-canvas h6 {
           font-size: 1rem;
           font-weight: 600;
           margin: 0.75rem 0 0.35rem;
@@ -311,8 +466,38 @@ export function GoogleDocsEditor({ pages, editable, fullWidth = false, onChange 
         .void-doc-canvas ol {
           list-style-type: decimal;
         }
+        .void-doc-canvas ul ul,
+        .void-doc-canvas ol ul {
+          list-style-type: circle;
+          margin: 0.25rem 0 0.25rem 1.25rem;
+        }
         .void-doc-canvas li {
           margin-bottom: 0.25rem;
+        }
+        .void-doc-canvas li > p {
+          margin-bottom: 0.2rem;
+        }
+        .void-doc-canvas ul[data-type="taskList"],
+        .void-doc-canvas ul.contains-task-list {
+          list-style: none;
+          margin-left: 0.2rem;
+          padding-left: 0;
+        }
+        .void-doc-canvas ul[data-type="taskList"] li,
+        .void-doc-canvas li.task-list-item {
+          display: flex;
+          align-items: flex-start;
+          gap: 0.5rem;
+        }
+        .void-doc-canvas ul[data-type="taskList"] li > label,
+        .void-doc-canvas li.task-list-item > input[type="checkbox"] {
+          margin-top: 0.35rem;
+          flex-shrink: 0;
+          accent-color: #f4f4f5;
+        }
+        .void-doc-canvas ul[data-type="taskList"] li > div {
+          flex: 1;
+          min-width: 0;
         }
         .void-doc-canvas blockquote {
           border-left: 2px solid #52525b;
@@ -344,23 +529,33 @@ export function GoogleDocsEditor({ pages, editable, fullWidth = false, onChange 
           padding: 0;
           font-size: 0.82rem;
           line-height: 1.55;
+          color: #e4e4e7;
         }
         .void-doc-canvas table {
           width: 100%;
           border-collapse: collapse;
           margin: 0.9rem 0;
           font-size: 0.875rem;
+          display: table;
         }
         .void-doc-canvas th,
         .void-doc-canvas td {
           border: 1px solid #27272a;
           padding: 0.5rem 0.75rem;
-          text-align: left;
+          vertical-align: top;
         }
         .void-doc-canvas th {
           background: #18181b;
           font-weight: 600;
           color: #f4f4f5;
+        }
+        .void-doc-canvas th p,
+        .void-doc-canvas td p {
+          margin: 0;
+        }
+        .void-doc-canvas td.selectedCell,
+        .void-doc-canvas th.selectedCell {
+          background: rgba(255, 255, 255, 0.06);
         }
         .void-doc-canvas hr {
           border: none;
@@ -372,6 +567,49 @@ export function GoogleDocsEditor({ pages, editable, fullWidth = false, onChange 
           text-decoration: underline;
           text-underline-offset: 3px;
         }
+        .void-doc-canvas img {
+          max-width: 100%;
+          height: auto;
+          border-radius: 8px;
+          border: 1px solid #27272a;
+          margin: 0.75rem 0;
+        }
+        .void-doc-canvas .footnotes {
+          margin-top: 2rem;
+          padding-top: 1rem;
+          border-top: 1px solid #27272a;
+          font-size: 0.82rem;
+          color: #a1a1aa;
+        }
+        .void-doc-canvas .void-math-block,
+        .void-doc-canvas div.math.block {
+          margin: 1rem 0;
+          overflow-x: auto;
+          text-align: center;
+        }
+        /* Monochromatic syntax highlighting */
+        .void-doc-canvas .hljs-keyword,
+        .void-doc-canvas .hljs-selector-tag,
+        .void-doc-canvas .hljs-built_in {
+          color: #f4f4f5;
+          font-weight: 600;
+        }
+        .void-doc-canvas .hljs-string,
+        .void-doc-canvas .hljs-attr,
+        .void-doc-canvas .hljs-attribute {
+          color: #d4d4d8;
+        }
+        .void-doc-canvas .hljs-comment,
+        .void-doc-canvas .hljs-quote {
+          color: #71717a;
+          font-style: italic;
+        }
+        .void-doc-canvas .hljs-number,
+        .void-doc-canvas .hljs-literal,
+        .void-doc-canvas .hljs-title,
+        .void-doc-canvas .hljs-section {
+          color: #e4e4e7;
+        }
       `}</style>
 
       {/* Sticky Google Docs Formatting Toolbar */}
@@ -381,7 +619,7 @@ export function GoogleDocsEditor({ pages, editable, fullWidth = false, onChange 
             type="button"
             onMouseDown={(e) => {
               e.preventDefault();
-              exec("undo");
+              activeEditor?.chain().focus().undo().run();
             }}
             title="Undo"
             className="p-1.5 rounded-[5px] text-text-muted hover:text-text-primary hover:bg-surface-hover"
@@ -392,7 +630,7 @@ export function GoogleDocsEditor({ pages, editable, fullWidth = false, onChange 
             type="button"
             onMouseDown={(e) => {
               e.preventDefault();
-              exec("redo");
+              activeEditor?.chain().focus().redo().run();
             }}
             title="Redo"
             className="p-1.5 rounded-[5px] text-text-muted hover:text-text-primary hover:bg-surface-hover"
@@ -403,54 +641,44 @@ export function GoogleDocsEditor({ pages, editable, fullWidth = false, onChange 
           <div className="h-4 w-[1px] bg-border-subtle mx-1" />
 
           <select
-            value={blockType}
-            onChange={(e) => {
-              const val = e.target.value;
-              setBlockType(val);
-              exec("formatBlock", val);
-            }}
+            value={getBlockType()}
+            onChange={(e) => setBlockType(e.target.value)}
             className="h-7 rounded-[5px] bg-surface-secondary border border-border-primary px-2 text-xs text-text-primary"
           >
             <option value="P">Normal text</option>
             <option value="H1">Heading 1</option>
             <option value="H2">Heading 2</option>
             <option value="H3">Heading 3</option>
+            <option value="H4">Heading 4</option>
             <option value="BLOCKQUOTE">Quote</option>
           </select>
 
           <div className="h-4 w-[1px] bg-border-subtle mx-1" />
 
           {[
-            { icon: Bold, cmd: "bold", title: "Bold" },
-            { icon: Italic, cmd: "italic", title: "Italic" },
-            { icon: Underline, cmd: "underline", title: "Underline" },
-            { icon: Strikethrough, cmd: "strikeThrough", title: "Strikethrough" },
+            { icon: Bold, active: "bold", run: () => activeEditor?.chain().focus().toggleBold().run(), title: "Bold" },
+            { icon: Italic, active: "italic", run: () => activeEditor?.chain().focus().toggleItalic().run(), title: "Italic" },
+            { icon: Underline, active: "underline", run: () => activeEditor?.chain().focus().toggleUnderline().run(), title: "Underline" },
+            { icon: Strikethrough, active: "strike", run: () => activeEditor?.chain().focus().toggleStrike().run(), title: "Strikethrough" },
+            { icon: Code, active: "code", run: () => activeEditor?.chain().focus().toggleCode().run(), title: "Inline code" },
           ].map((btn) => (
             <button
-              key={btn.cmd}
+              key={btn.active}
               type="button"
               onMouseDown={(e) => {
                 e.preventDefault();
-                exec(btn.cmd);
+                btn.run();
               }}
               title={btn.title}
-              className="p-1.5 rounded-[5px] text-text-muted hover:text-text-primary hover:bg-surface-hover"
+              className={`p-1.5 rounded-[5px] transition-colors ${
+                activeEditor?.isActive(btn.active)
+                  ? "bg-surface-hover text-text-primary"
+                  : "text-text-muted hover:text-text-primary hover:bg-surface-hover"
+              }`}
             >
               <btn.icon className="w-3.5 h-3.5" />
             </button>
           ))}
-
-          <button
-            type="button"
-            onMouseDown={(e) => {
-              e.preventDefault();
-              insertInlineCode();
-            }}
-            title="Inline code"
-            className="p-1.5 rounded-[5px] text-text-muted hover:text-text-primary hover:bg-surface-hover"
-          >
-            <Code className="w-3.5 h-3.5" />
-          </button>
 
           <div className="h-4 w-[1px] bg-border-subtle mx-1" />
 
@@ -458,7 +686,7 @@ export function GoogleDocsEditor({ pages, editable, fullWidth = false, onChange 
             type="button"
             onMouseDown={(e) => {
               e.preventDefault();
-              exec("justifyLeft");
+              activeEditor?.chain().focus().setTextAlign("left").run();
             }}
             title="Align left"
             className="p-1.5 rounded-[5px] text-text-muted hover:text-text-primary hover:bg-surface-hover"
@@ -469,7 +697,7 @@ export function GoogleDocsEditor({ pages, editable, fullWidth = false, onChange 
             type="button"
             onMouseDown={(e) => {
               e.preventDefault();
-              exec("justifyCenter");
+              activeEditor?.chain().focus().setTextAlign("center").run();
             }}
             title="Align center"
             className="p-1.5 rounded-[5px] text-text-muted hover:text-text-primary hover:bg-surface-hover"
@@ -480,7 +708,7 @@ export function GoogleDocsEditor({ pages, editable, fullWidth = false, onChange 
             type="button"
             onMouseDown={(e) => {
               e.preventDefault();
-              exec("justifyRight");
+              activeEditor?.chain().focus().setTextAlign("right").run();
             }}
             title="Align right"
             className="p-1.5 rounded-[5px] text-text-muted hover:text-text-primary hover:bg-surface-hover"
@@ -494,7 +722,7 @@ export function GoogleDocsEditor({ pages, editable, fullWidth = false, onChange 
             type="button"
             onMouseDown={(e) => {
               e.preventDefault();
-              exec("insertUnorderedList");
+              activeEditor?.chain().focus().toggleBulletList().run();
             }}
             title="Bullet list"
             className="p-1.5 rounded-[5px] text-text-muted hover:text-text-primary hover:bg-surface-hover"
@@ -505,7 +733,7 @@ export function GoogleDocsEditor({ pages, editable, fullWidth = false, onChange 
             type="button"
             onMouseDown={(e) => {
               e.preventDefault();
-              exec("insertOrderedList");
+              activeEditor?.chain().focus().toggleOrderedList().run();
             }}
             title="Numbered list"
             className="p-1.5 rounded-[5px] text-text-muted hover:text-text-primary hover:bg-surface-hover"
@@ -516,7 +744,18 @@ export function GoogleDocsEditor({ pages, editable, fullWidth = false, onChange 
             type="button"
             onMouseDown={(e) => {
               e.preventDefault();
-              exec("formatBlock", "BLOCKQUOTE");
+              activeEditor?.chain().focus().toggleTaskList().run();
+            }}
+            title="Task checklist"
+            className="p-1.5 rounded-[5px] text-text-muted hover:text-text-primary hover:bg-surface-hover"
+          >
+            <ListChecks className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              activeEditor?.chain().focus().toggleBlockquote().run();
             }}
             title="Blockquote"
             className="p-1.5 rounded-[5px] text-text-muted hover:text-text-primary hover:bg-surface-hover"
@@ -527,7 +766,7 @@ export function GoogleDocsEditor({ pages, editable, fullWidth = false, onChange 
             type="button"
             onMouseDown={(e) => {
               e.preventDefault();
-              insertCodeBlock();
+              activeEditor?.chain().focus().toggleCodeBlock().run();
             }}
             title="Code block"
             className="px-2 py-1 rounded-[5px] text-[11px] font-mono text-text-muted hover:text-text-primary hover:bg-surface-hover"
@@ -538,18 +777,59 @@ export function GoogleDocsEditor({ pages, editable, fullWidth = false, onChange 
             type="button"
             onMouseDown={(e) => {
               e.preventDefault();
-              insertTable();
+              activeEditor
+                ?.chain()
+                .focus()
+                .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
+                .run();
             }}
             title="Insert table"
             className="p-1.5 rounded-[5px] text-text-muted hover:text-text-primary hover:bg-surface-hover"
           >
             <Table className="w-3.5 h-3.5" />
           </button>
+          {inTable && (
+            <>
+              <button
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  activeEditor?.chain().focus().addRowAfter().run();
+                }}
+                title="Add table row"
+                className="px-1.5 py-1 rounded-[5px] text-[10px] font-mono text-text-secondary hover:text-text-primary hover:bg-surface-hover inline-flex items-center gap-0.5"
+              >
+                <Rows3 className="w-3 h-3" />+
+              </button>
+              <button
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  activeEditor?.chain().focus().addColumnAfter().run();
+                }}
+                title="Add table column"
+                className="px-1.5 py-1 rounded-[5px] text-[10px] font-mono text-text-secondary hover:text-text-primary hover:bg-surface-hover inline-flex items-center gap-0.5"
+              >
+                <Columns3 className="w-3 h-3" />+
+              </button>
+              <button
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  activeEditor?.chain().focus().deleteTable().run();
+                }}
+                title="Delete table"
+                className="p-1.5 rounded-[5px] text-text-muted hover:text-semantic-danger hover:bg-surface-hover"
+              >
+                <Trash2 className="w-3 h-3" />
+              </button>
+            </>
+          )}
           <button
             type="button"
             onMouseDown={(e) => {
               e.preventDefault();
-              exec("insertHorizontalRule");
+              activeEditor?.chain().focus().setHorizontalRule().run();
             }}
             title="Divider"
             className="p-1.5 rounded-[5px] text-text-muted hover:text-text-primary hover:bg-surface-hover"
@@ -567,11 +847,39 @@ export function GoogleDocsEditor({ pages, editable, fullWidth = false, onChange 
           >
             <Link2 className="w-3.5 h-3.5" />
           </button>
+          <button
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              insertImage();
+            }}
+            title="Insert image"
+            className="p-1.5 rounded-[5px] text-text-muted hover:text-text-primary hover:bg-surface-hover"
+          >
+            <ImageIcon className="w-3.5 h-3.5" />
+          </button>
 
-          <div className="ml-auto flex items-center gap-2 text-[11px] font-mono text-text-muted">
+          <div className="ml-auto flex items-center gap-1.5 text-[11px] font-mono text-text-muted">
             <span className="hidden sm:inline">
               Pg {Math.min(activePageIdx + 1, pages.length)}/{pages.length} · {totalWords}w
             </span>
+            <button
+              type="button"
+              onClick={copyMarkdown}
+              title="Copy as Markdown"
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-[5px] border border-border-primary bg-surface-secondary hover:bg-surface-hover text-text-secondary hover:text-text-primary"
+            >
+              {copiedMd ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+              <span className="hidden sm:inline">{copiedMd ? "Copied" : ".md"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={downloadMarkdown}
+              title="Export Markdown (.md)"
+              className="p-1.5 rounded-[5px] border border-border-primary bg-surface-secondary hover:bg-surface-hover text-text-secondary hover:text-text-primary"
+            >
+              <Download className="w-3 h-3" />
+            </button>
             <button
               type="button"
               onClick={addPage}
@@ -594,7 +902,10 @@ export function GoogleDocsEditor({ pages, editable, fullWidth = false, onChange 
             totalPages={pages.length}
             editable={editable}
             fullWidth={fullWidth}
-            onFocusPage={() => setActivePageIdx(idx)}
+            onFocusEditor={(ed) => {
+              setActivePageIdx(idx);
+              setActiveEditor(ed);
+            }}
             onUpdateHtml={(html) => {
               if (!onChange) return;
               const next = [...pages];

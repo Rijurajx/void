@@ -704,9 +704,11 @@ async def _execute_tool(
         pages = []
         if args.get("markdown_pages"):
             for idx, mp in enumerate(args["markdown_pages"]):
-                pages.append({"id": f"page-{uuid.uuid4().hex[:8]}", "title": mp.get("title") or f"Page {idx + 1}", "html": markdown_to_html(mp.get("markdown") or "")})
+                md_src = mp.get("markdown") or ""
+                pages.append({"id": f"page-{uuid.uuid4().hex[:8]}", "title": mp.get("title") or f"Page {idx + 1}", "html": markdown_to_html(md_src), "markdown": md_src})
         elif args.get("markdown"):
-            pages.append({"id": f"page-{uuid.uuid4().hex[:8]}", "title": "Page 1", "html": markdown_to_html(args["markdown"])})
+            md_src = args["markdown"]
+            pages.append({"id": f"page-{uuid.uuid4().hex[:8]}", "title": "Page 1", "html": markdown_to_html(md_src), "markdown": md_src})
         else:
             pages.append({"id": f"page-{uuid.uuid4().hex[:8]}", "title": "Page 1", "html": "<p></p>"})
         r = Research(
@@ -742,9 +744,18 @@ async def _execute_tool(
         if "competition_id" in args:
             r.competition_id = uuid.UUID(args["competition_id"]) if args.get("competition_id") else None
         if args.get("markdown_pages"):
-            r.pages = [{"id": f"page-{uuid.uuid4().hex[:8]}", "title": mp.get("title") or f"Page {idx + 1}", "html": markdown_to_html(mp.get("markdown") or "")} for idx, mp in enumerate(args["markdown_pages"])]
+            r.pages = [
+                {
+                    "id": f"page-{uuid.uuid4().hex[:8]}",
+                    "title": mp.get("title") or f"Page {idx + 1}",
+                    "html": markdown_to_html(mp.get("markdown") or ""),
+                    "markdown": mp.get("markdown") or "",
+                }
+                for idx, mp in enumerate(args["markdown_pages"])
+            ]
         elif args.get("markdown"):
-            r.pages = [{"id": f"page-{uuid.uuid4().hex[:8]}", "title": "Page 1", "html": markdown_to_html(args["markdown"])}]
+            md_src = args["markdown"]
+            r.pages = [{"id": f"page-{uuid.uuid4().hex[:8]}", "title": "Page 1", "html": markdown_to_html(md_src), "markdown": md_src}]
         await db.flush()
         return {"updated": True, "id": str(r.id), "title": r.title, "page_count": len(r.pages or [])}
 

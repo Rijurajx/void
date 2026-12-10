@@ -22,6 +22,7 @@ from src.schemas.research import (
     ResearchUpdate,
 )
 from src.services.authorization_service import AuthorizationService
+from src.services.markdown_service import markdown_to_html, sanitize_html
 
 router = APIRouter(prefix="/researches", tags=["Researches"])
 
@@ -134,11 +135,36 @@ async def create_research(
         required_capability="research.create",
     )
 
-    pages = (
-        [p.model_dump() for p in payload.pages]
-        if payload.pages
-        else [{"id": f"page-{uuid.uuid4().hex[:8]}", "title": "Page 1", "html": "<p></p>"}]
-    )
+    if payload.markdown_pages:
+        pages = [
+            {
+                "id": f"page-{uuid.uuid4().hex[:8]}",
+                "title": mp.title or f"Page {idx + 1}",
+                "html": markdown_to_html(mp.markdown or ""),
+                "markdown": mp.markdown or "",
+            }
+            for idx, mp in enumerate(payload.markdown_pages)
+        ]
+    elif payload.markdown is not None:
+        pages = [
+            {
+                "id": f"page-{uuid.uuid4().hex[:8]}",
+                "title": "Page 1",
+                "html": markdown_to_html(payload.markdown),
+                "markdown": payload.markdown,
+            }
+        ]
+    elif payload.pages:
+        pages = []
+        for p in payload.pages:
+            d = p.model_dump()
+            if d.get("markdown") and not (d.get("html") or "").strip():
+                d["html"] = markdown_to_html(d["markdown"])
+            else:
+                d["html"] = sanitize_html(d.get("html") or "")
+            pages.append(d)
+    else:
+        pages = [{"id": f"page-{uuid.uuid4().hex[:8]}", "title": "Page 1", "html": "<p></p>"}]
 
     research = Research(
         workspace_id=workspace_id,
@@ -244,8 +270,35 @@ async def update_research(
         research.competition_id = None
     elif payload.competition_id is not None:
         research.competition_id = payload.competition_id
-    if payload.pages is not None:
-        research.pages = [p.model_dump() for p in payload.pages]
+    if payload.markdown_pages:
+        research.pages = [
+            {
+                "id": f"page-{uuid.uuid4().hex[:8]}",
+                "title": mp.title or f"Page {idx + 1}",
+                "html": markdown_to_html(mp.markdown or ""),
+                "markdown": mp.markdown or "",
+            }
+            for idx, mp in enumerate(payload.markdown_pages)
+        ]
+    elif payload.markdown is not None:
+        research.pages = [
+            {
+                "id": f"page-{uuid.uuid4().hex[:8]}",
+                "title": "Page 1",
+                "html": markdown_to_html(payload.markdown),
+                "markdown": payload.markdown,
+            }
+        ]
+    elif payload.pages is not None:
+        sanitized_pages = []
+        for p in payload.pages:
+            d = p.model_dump()
+            if d.get("markdown") and not (d.get("html") or "").strip():
+                d["html"] = markdown_to_html(d["markdown"])
+            else:
+                d["html"] = sanitize_html(d.get("html") or "")
+            sanitized_pages.append(d)
+        research.pages = sanitized_pages
 
     await db.flush()
     ws_role = await authz_service.get_workspace_role(current_user.id, workspace_id)

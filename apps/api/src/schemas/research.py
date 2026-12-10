@@ -8,6 +8,12 @@ class ResearchPageItem(BaseModel):
     id: str
     title: Optional[str] = None
     html: str = ""
+    markdown: Optional[str] = None
+
+
+class ResearchMarkdownPageInput(BaseModel):
+    title: Optional[str] = None
+    markdown: str = ""
 
 
 class ResearchCreate(BaseModel):
@@ -16,6 +22,8 @@ class ResearchCreate(BaseModel):
     project_id: Optional[uuid.UUID] = None
     competition_id: Optional[uuid.UUID] = None
     pages: List[ResearchPageItem] = Field(default_factory=list)
+    markdown: Optional[str] = None
+    markdown_pages: Optional[List[ResearchMarkdownPageInput]] = None
 
 
 class ResearchUpdate(BaseModel):
@@ -26,6 +34,8 @@ class ResearchUpdate(BaseModel):
     clear_project: bool = False
     clear_competition: bool = False
     pages: Optional[List[ResearchPageItem]] = None
+    markdown: Optional[str] = None
+    markdown_pages: Optional[List[ResearchMarkdownPageInput]] = None
 
 
 class ResearchResponse(BaseModel):

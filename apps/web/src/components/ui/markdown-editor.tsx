@@ -1,6 +1,8 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { markdownToHtml } from "@/lib/markdown-to-html";
+import { enhanceMarkdownContainer } from "@/lib/render-rich-markdown";
 import {
   Bold,
   Code,
@@ -29,73 +31,6 @@ interface MarkdownEditorProps {
   className?: string;
 }
 
-function renderInline(text: string): React.ReactNode[] {
-  const tokens: React.ReactNode[] = [];
-  const regex =
-    /(\[([^\]]+)\]\((https?:\/\/[^\s)]+|mailto:[^\s)]+)\)|`([^`]+)`|\*\*\*([^*]+)\*\*\*|\*\*([\s\S]+?)\*\*|~~([\s\S]+?)~~|\*([^*]+)\*)/g;
-  let lastIdx = 0;
-  let match: RegExpExecArray | null;
-  let keyIdx = 0;
-
-  while ((match = regex.exec(text)) !== null) {
-    if (match.index > lastIdx) {
-      tokens.push(text.slice(lastIdx, match.index));
-    }
-    if (match[2] && match[3]) {
-      tokens.push(
-        <a
-          key={`lnk-${keyIdx++}`}
-          href={match[3]}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="underline text-text-primary hover:text-text-secondary"
-        >
-          {match[2]}
-        </a>
-      );
-    } else if (match[4]) {
-      tokens.push(
-        <code
-          key={`code-${keyIdx++}`}
-          className="px-1 py-0.5 rounded bg-surface-secondary border border-border-subtle font-mono text-[11px] text-text-primary"
-        >
-          {match[4]}
-        </code>
-      );
-    } else if (match[5]) {
-      tokens.push(
-        <strong key={`bi-${keyIdx++}`} className="font-semibold text-text-primary">
-          <em className="italic">{renderInline(match[5])}</em>
-        </strong>
-      );
-    } else if (match[6]) {
-      tokens.push(
-        <strong key={`b-${keyIdx++}`} className="font-semibold text-text-primary">
-          {renderInline(match[6])}
-        </strong>
-      );
-    } else if (match[7]) {
-      tokens.push(
-        <del key={`del-${keyIdx++}`} className="line-through text-text-muted">
-          {renderInline(match[7])}
-        </del>
-      );
-    } else if (match[8]) {
-      tokens.push(
-        <em key={`em-${keyIdx++}`} className="italic text-text-secondary">
-          {renderInline(match[8])}
-        </em>
-      );
-    }
-    lastIdx = regex.lastIndex;
-  }
-
-  if (lastIdx < text.length) {
-    tokens.push(text.slice(lastIdx));
-  }
-  return tokens;
-}
-
 export function MarkdownViewer({
   content,
   emptyFallback = "No description provided.",
@@ -105,163 +40,154 @@ export function MarkdownViewer({
   emptyFallback?: string;
   className?: string;
 }) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const renderedHtml = useMemo(() => {
+    if (!content || !content.trim()) return "";
+    return markdownToHtml(content);
+  }, [content]);
+
+  useEffect(() => {
+    if (renderedHtml) {
+      enhanceMarkdownContainer(containerRef.current);
+    }
+  }, [renderedHtml]);
+
   if (!content || !content.trim()) {
     return <p className={`text-xs text-text-muted italic ${className}`}>{emptyFallback}</p>;
   }
 
-  const lines = content.replace(/\r\n/g, "\n").split("\n");
-  const blocks: React.ReactNode[] = [];
-  let i = 0;
-
-  while (i < lines.length) {
-    const line = lines[i];
-
-    // Fenced code block
-    if (line.trim().startsWith("```")) {
-      const lang = line.trim().slice(3).trim();
-      const codeLines: string[] = [];
-      i++;
-      while (i < lines.length && !lines[i].trim().startsWith("```")) {
-        codeLines.push(lines[i]);
-        i++;
-      }
-      i++; // skip closing fence
-      blocks.push(
-        <pre
-          key={`pre-${i}`}
-          className="p-3 rounded-[6px] bg-canvas border border-border-subtle overflow-x-auto text-[11px] font-mono text-text-primary"
-        >
-          {lang && (
-            <div className="text-[10px] text-text-muted uppercase mb-1.5 select-none">{lang}</div>
-          )}
-          <code>{codeLines.join("\n")}</code>
-        </pre>
-      );
-      continue;
-    }
-
-    // Horizontal rule
-    if (/^(\s*[-*_]\s*){3,}$/.test(line)) {
-      blocks.push(<hr key={`hr-${i}`} className="border-border-subtle my-2" />);
-      i++;
-      continue;
-    }
-
-    // Headings
-    if (line.startsWith("### ")) {
-      blocks.push(
-        <h3 key={`h3-${i}`} className="text-xs font-semibold text-text-primary pt-1">
-          {renderInline(line.slice(4))}
-        </h3>
-      );
-      i++;
-      continue;
-    }
-    if (line.startsWith("## ")) {
-      blocks.push(
-        <h2 key={`h2-${i}`} className="text-sm font-semibold text-text-primary pt-1.5">
-          {renderInline(line.slice(3))}
-        </h2>
-      );
-      i++;
-      continue;
-    }
-    if (line.startsWith("# ")) {
-      blocks.push(
-        <h1 key={`h1-${i}`} className="text-base font-semibold text-text-primary pt-2">
-          {renderInline(line.slice(2))}
-        </h1>
-      );
-      i++;
-      continue;
-    }
-
-    // Blockquote
-    if (line.startsWith("> ")) {
-      blocks.push(
-        <blockquote
-          key={`bq-${i}`}
-          className="pl-3 border-l-2 border-border-strong text-xs text-text-secondary italic"
-        >
-          {renderInline(line.slice(2))}
-        </blockquote>
-      );
-      i++;
-      continue;
-    }
-
-    // Task checklist or bullet list
-    if (/^\s*[-*]\s+/.test(line)) {
-      const listItems: React.ReactNode[] = [];
-      while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
-        const raw = lines[i].replace(/^\s*[-*]\s+/, "");
-        const taskChecked = /^\[[xX]\]\s+/.test(raw);
-        const taskUnchecked = /^\[\s\]\s+/.test(raw);
-        if (taskChecked || taskUnchecked) {
-          listItems.push(
-            <li key={`li-${i}`} className="flex items-start gap-2 list-none">
-              <span
-                className={`mt-0.5 w-3.5 h-3.5 rounded-[3px] border flex items-center justify-center text-[9px] font-mono flex-shrink-0 ${
-                  taskChecked
-                    ? "bg-text-primary text-canvas border-text-primary"
-                    : "border-border-strong text-transparent"
-                }`}
-              >
-                ✓
-              </span>
-              <span className={taskChecked ? "line-through text-text-muted" : ""}>
-                {renderInline(raw.slice(4))}
-              </span>
-            </li>
-          );
-        } else {
-          listItems.push(<li key={`li-${i}`}>{renderInline(raw)}</li>);
+  return (
+    <div className={className}>
+      <style jsx global>{`
+        .void-md-viewer h1 {
+          font-size: 1rem;
+          font-weight: 600;
+          color: #f4f4f5;
+          margin: 0.75rem 0 0.35rem;
         }
-        i++;
-      }
-      blocks.push(
-        <ul key={`ul-${i}`} className="list-disc list-inside space-y-1 text-xs text-text-secondary">
-          {listItems}
-        </ul>
-      );
-      continue;
-    }
-
-    // Ordered list
-    if (/^\s*\d+\.\s+/.test(line)) {
-      const listItems: React.ReactNode[] = [];
-      while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
-        const raw = lines[i].replace(/^\s*\d+\.\s+/, "");
-        listItems.push(<li key={`oli-${i}`}>{renderInline(raw)}</li>);
-        i++;
-      }
-      blocks.push(
-        <ol
-          key={`ol-${i}`}
-          className="list-decimal list-inside space-y-1 text-xs text-text-secondary"
-        >
-          {listItems}
-        </ol>
-      );
-      continue;
-    }
-
-    // Empty line
-    if (!line.trim()) {
-      i++;
-      continue;
-    }
-
-    // Paragraph
-    blocks.push(
-      <p key={`p-${i}`} className="text-xs text-text-secondary leading-relaxed">
-        {renderInline(line)}
-      </p>
-    );
-    i++;
-  }
-
-  return <div className={`space-y-2 ${className}`}>{blocks}</div>;
+        .void-md-viewer h2 {
+          font-size: 0.875rem;
+          font-weight: 600;
+          color: #f4f4f5;
+          margin: 0.65rem 0 0.3rem;
+        }
+        .void-md-viewer h3,
+        .void-md-viewer h4 {
+          font-size: 0.75rem;
+          font-weight: 600;
+          color: #e4e4e7;
+          margin: 0.5rem 0 0.25rem;
+        }
+        .void-md-viewer p {
+          font-size: 0.75rem;
+          line-height: 1.6;
+          color: #a1a1aa;
+          margin: 0 0 0.45rem;
+        }
+        .void-md-viewer ul,
+        .void-md-viewer ol {
+          font-size: 0.75rem;
+          color: #a1a1aa;
+          margin: 0.35rem 0 0.55rem 1.25rem;
+        }
+        .void-md-viewer ul {
+          list-style-type: disc;
+        }
+        .void-md-viewer ol {
+          list-style-type: decimal;
+        }
+        .void-md-viewer ul.contains-task-list {
+          list-style: none;
+          margin-left: 0.15rem;
+        }
+        .void-md-viewer li.task-list-item {
+          display: flex;
+          align-items: flex-start;
+          gap: 0.45rem;
+        }
+        .void-md-viewer li.task-list-item > input[type="checkbox"] {
+          margin-top: 0.2rem;
+          accent-color: #f4f4f5;
+        }
+        .void-md-viewer blockquote {
+          border-left: 2px solid #52525b;
+          padding-left: 0.75rem;
+          margin: 0.45rem 0;
+          font-size: 0.75rem;
+          color: #a1a1aa;
+          font-style: italic;
+        }
+        .void-md-viewer code {
+          font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+          font-size: 11px;
+          background: #141416;
+          border: 1px solid #272729;
+          padding: 0.08rem 0.3rem;
+          border-radius: 4px;
+          color: #f4f4f5;
+        }
+        .void-md-viewer pre {
+          background: #080809;
+          border: 1px solid #272729;
+          border-radius: 6px;
+          padding: 0.75rem;
+          margin: 0.5rem 0;
+          overflow-x: auto;
+        }
+        .void-md-viewer pre code {
+          background: transparent;
+          border: none;
+          padding: 0;
+          font-size: 11px;
+          color: #e4e4e7;
+        }
+        .void-md-viewer table {
+          width: 100%;
+          border-collapse: collapse;
+          margin: 0.6rem 0;
+          font-size: 0.75rem;
+        }
+        .void-md-viewer th,
+        .void-md-viewer td {
+          border: 1px solid #272729;
+          padding: 0.35rem 0.55rem;
+          color: #d4d4d8;
+        }
+        .void-md-viewer th {
+          background: #141416;
+          font-weight: 600;
+          color: #f4f4f5;
+        }
+        .void-md-viewer hr {
+          border: none;
+          border-top: 1px solid #272729;
+          margin: 0.65rem 0;
+        }
+        .void-md-viewer a {
+          color: #f4f4f5;
+          text-decoration: underline;
+        }
+        .void-md-viewer img {
+          max-width: 100%;
+          border-radius: 6px;
+          border: 1px solid #272729;
+          margin: 0.45rem 0;
+        }
+        .void-md-viewer .footnotes {
+          margin-top: 0.75rem;
+          padding-top: 0.5rem;
+          border-top: 1px solid #272729;
+          font-size: 11px;
+          color: #71717a;
+        }
+      `}</style>
+      <div
+        ref={containerRef}
+        className="void-md-viewer"
+        dangerouslySetInnerHTML={{ __html: renderedHtml }}
+      />
+    </div>
+  );
 }
 
 export function MarkdownEditor({
