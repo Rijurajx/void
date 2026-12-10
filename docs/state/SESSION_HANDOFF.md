@@ -1,39 +1,30 @@
 # SESSION HANDOFF PROTOCOL — VOID
 
 ## Current Handoff State
-- **Session Timestamp**: 2026-11-27
-- **Active Phase**: Phase 1 — Core Platform & Tenancy (Scaffolded & Core Auth/Tenancy Implemented).
-- **Target Database**: Supabase PostgreSQL 16 (Configured via `DATABASE_URL` in `.env.example`).
+- **Session Timestamp**: 2026-12-10
+- **Active Phase**: Active Production Workspace OS + MCP + Chat/Push + Centralized Markdown/Tiptap Pipeline
+- **Target Database**: Supabase PostgreSQL 16 (Configured via `DATABASE_URL` in `apps/api/.env`).
 
 ---
 
-## 1. What Has Been Completed in This Step
-1. **Monorepo Scaffolding**:
-   - Initialized PNPM workspace with `apps/web`, `apps/api`, and `packages/contracts`.
-   - Configured root `package.json`, `pnpm-workspace.yaml`, `.gitignore`, `Makefile`, and `.env.example`.
-2. **Backend Engine (`apps/api`)**:
-   - Python 3.12 virtual environment established in `apps/api/.venv` with all dependencies installed.
-   - Core settings, async database session (`asyncpg`), and security engine (Argon2id + JWT) implemented.
-   - SQLAlchemy 2.0 async models implemented: `User`, `AuthIdentity`, `PrivateMemberCredential`, `Workspace`, `WorkspaceMembership`, `ResourceAccessGrant`, `PermissionInheritanceSource`, `Project`, `Task`, `TaskDependency`, `TaskAssignee`.
-   - Alembic migration `0001_phase1.py` generated for Supabase PostgreSQL.
-   - CapBAC Authorization service and capability resolution implemented.
-   - API V1 routes implemented:
-     - `/auth/register`, `/auth/login`, `/auth/refresh`, `/auth/private/activate`
-     - `/workspaces`, `/workspaces/{id}`, `/workspaces/{id}/members/provision-private`
-     - `/projects`, `/projects/{id}`
-   - Automated Pytest test suite: **4/4 passed (100%)**.
-3. **Frontend Shell (`apps/web`)**:
-   - Next.js 15 App Router + Tailwind CSS with custom monochromatic design tokens (`#080809` canvas, `#101011` surfaces, `#272729` hairline borders).
-   - Marketing Homepage implemented with live interactive product demo widget (`HeroDemo`).
-   - Authentication pages implemented: `/login`, `/register`, `/join/private` (private member activation portal).
-   - Tri-Pane Authenticated Dashboard layout and Command Center page implemented.
-   - Next.js production build: **8/8 static pages compiled successfully (100%)**, zero lint or type errors.
-4. **Architectural Decisions**:
-   - Recorded and accepted [ADR 0007](file:///Users/rijuraj/Abyss/personal%20codes/void/docs/decisions/0007-supabase-as-managed-cloud-database-and-storage.md) for Supabase as managed PostgreSQL & cloud storage provider.
+## 1. Completed in Recent Sessions
+1. **Centralized Markdown, Sanitization & Rich Editor Infrastructure**:
+   - **Backend (`apps/api/src/services/markdown_service.py`)**: Replaced legacy regex parser with `markdown-it-py` (`gfm-like`, `tasklists`, `footnote`, `dollarmath`) + `nh3` sanitization (`sanitize_html()`), plus `repair_broken_markdown_html()`.
+   - **API & MCP (`apps/api/src/api/v1/researches.py`, `mcp.py`, `schemas/research.py`)**: Added `markdown` source preservation in `researches.pages` JSONB, REST `markdown`/`markdown_pages` support, and HTML sanitization on all REST/MCP writes.
+   - **Frontend (`apps/web/src/lib/markdown-to-html.ts`, `render-rich-markdown.ts`)**: Centralized `unified` (`remark-parse`, `remark-gfm`, `remark-math`, `rehype-highlight`, `rehype-sanitize`), `DOMPurify`, `turndown` + `turndown-plugin-gfm` (`htmlToMarkdown`), KaTeX math, and monochromatic Mermaid rendering.
+   - **Editors (`apps/web/src/components/research/google-docs-editor.tsx`, `apps/web/src/components/ui/markdown-editor.tsx`)**: Upgraded `GoogleDocsEditor` to Tiptap (tables with alignment, task lists, paste auto-parse, table row/col controls, `.md` export) and upgraded `MarkdownViewer` to the centralized pipeline.
+   - **Legacy Data Repair (`apps/api/scripts/repair_research_markdown.py`)**: Executed `--dry-run` and `--apply` against Supabase PostgreSQL, repairing 9 pages across `AEGIS` (4 pages) and `FORMULA` (5 pages) into semantic `<table>` HTML.
+2. **Documentation & Agent Onboarding**:
+   - Added [`CLAUDE.md`](file:///Users/rijuraj/Abyss/personal%20codes/void/CLAUDE.md) and [`docs/features/MARKDOWN_AND_RESEARCH.md`](file:///Users/rijuraj/Abyss/personal%20codes/void/docs/features/MARKDOWN_AND_RESEARCH.md).
+   - Updated [`docs/design/DESIGN_SYSTEM.md`](file:///Users/rijuraj/Abyss/personal%20codes/void/docs/design/DESIGN_SYSTEM.md) to match exact `tailwind.config.ts` tokens (`bg-canvas`, `bg-surface-*`, `border-border-*`, `text-text-*`, `semantic-*`).
+3. **Verification**:
+   - `apps/api/.venv/bin/pytest apps/api/tests -q`: **30 passed**.
+   - `node apps/web/scripts/test-markdown-pipeline.mjs`: **Passed**.
+   - `pnpm --filter @void/web build`: **28 routes compiled cleanly**.
 
 ---
 
-## 2. Immediate Next Actions
-1. Configure your Supabase project credentials in `.env` (copy from `.env.example`).
-2. Run database migration against your Supabase instance: `make migrate`.
-3. Launch development servers concurrently with `make dev`.
+## 2. Notes for Next Agent (Codex / Claude Code / Antigravity)
+- Always check `AGENTS.md` (or `CLAUDE.md`) and `docs/design/DESIGN_SYSTEM.md` + `docs/design/DESIGN_TOKENS.md` before modifying UI.
+- Never use raw `zinc-*` colors or arbitrary gradients; use `bg-canvas`, `bg-surface-primary`, `border-border-primary`, `text-text-primary`, etc.
+- Both backend (`markdown_service.py`) and frontend (`markdown-to-html.ts`) sanitize HTML before storage and rendering — keep `nh3` and `DOMPurify`/`rehype-sanitize` allowlists in sync if adding new editor extensions.

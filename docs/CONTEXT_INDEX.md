@@ -40,6 +40,7 @@ docs/
 │   ├── TASKS.md                    # Typed dependencies, DAG cycles, multi-views
 │   ├── CUSTOM_PROPERTIES.md        # Hybrid relational model, formulas, JSONB
 │   ├── BRANCHING.md                # Git-inspired 3-way merge, review gates
+│   ├── MARKDOWN_AND_RESEARCH.md    # Markdown parser, sanitizer, Tiptap, KaTeX, Mermaid
 │   ├── AI_INGESTION.md             # Multi-tier scraper, provenance, proposals
 │   └── REMINDERS.md                # Postgres job queue, Web Push, SSE, email
 ├── engineering/
@@ -71,6 +72,7 @@ When performing a specific engineering task, read the following mandatory canoni
 | **Add Custom Field Support** | `docs/features/CUSTOM_PROPERTIES.md`<br>`docs/architecture/DATABASE_SCHEMA.md` | `project-architecture` |
 | **Implement Branch / Merge** | `docs/features/BRANCHING.md`<br>`docs/architecture/DATABASE_SCHEMA.md` | `project-architecture` |
 | **Modify AI Scraper / Tools** | `docs/features/AI_INGESTION.md`<br>`docs/security/THREAT_MODEL.md` | `project-security-review` |
+| **Edit Markdown / Research Docs** | `docs/features/MARKDOWN_AND_RESEARCH.md`<br>`docs/design/DESIGN_SYSTEM.md` | `project-feature-development`<br>`project-design-system` |
 | **Schedule Jobs / Reminders** | `docs/features/REMINDERS.md`<br>`docs/architecture/DATABASE_SCHEMA.md` | `project-architecture` |
 | **Session Start / Handoff** | `AGENTS.md`<br>`docs/state/PROJECT_STATE.md`<br>`docs/state/SESSION_HANDOFF.md` | `project-context-management` |
 | **Prepare Milestone Release** | `docs/state/FEATURE_MATRIX.md`<br>`docs/engineering/TESTING_STRATEGY.md` | `project-release-validation` |

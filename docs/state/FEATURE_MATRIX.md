@@ -33,5 +33,6 @@
 | **BRANCH-002**| Three-Way Merging & Advisory Locks | `docs/features/BRANCHING.md` | `Planned` | `merge_requests` | `/v1/projects/{id}/merge` | Phase 5 |
 | **CAL-001** | Unified Projected Calendar | `docs/features/REMINDERS.md` | `Implemented` | `calendar_events` | `/v1/calendar/events` | Phase 3 |
 | **REM-001** | PostgreSQL-Backed Job Queue | `docs/features/REMINDERS.md` | `Implemented` | `scheduled_jobs`, `reminders`| Worker Daemon | Phase 3 |
-| **DESIGN-001**| Monochromatic Linear-Style UI | `docs/design/DESIGN_SYSTEM.md` | `Implemented` | Tailwind Tokens, Radix UI | Client UI & Homepage | All Phases |
+| **DESIGN-001**| Monochromatic Linear-Style UI | `docs/design/DESIGN_SYSTEM.md` | `Verified` | Tailwind Tokens, Radix UI | Client UI & Homepage | All Phases |
+| **DOC-001** | Centralized Markdown, Tiptap, KaTeX, Mermaid & Sanitization | `docs/features/MARKDOWN_AND_RESEARCH.md` | `Verified` | `researches` (JSONB `pages`) | `/v1/researches`, `/api/v1/mcp` | Phase 1+ |
 | **SEC-001** | STRIDE Threat Hardening & RLS | `docs/security/THREAT_MODEL.md` | `Implemented` | All Tables | Backend Security Engine | All Phases |
